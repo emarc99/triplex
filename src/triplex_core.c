@@ -161,3 +161,94 @@ void triplex_plant_step(triplex_plant_t *p, double fx_n, double fy_n) {
     }
 }
 
+/* ============================================================================
+ * Guidance Law (Zero Fault Branches — Fails Only From Real RAM State Corruption)
+ * ========================================================================== */
+
+void triplex_guidance_init(triplex_lane_state_t *st) {
+    memset(st, 0, sizeof(*st));
+    st->est_x_m      = TRIPLEX_INIT_X_M;
+    st->est_y_m      = TRIPLEX_INIT_Y_M;
+    st->est_vx_mps   = TRIPLEX_INIT_VX_MPS;
+    st->est_vy_mps   = TRIPLEX_INIT_VY_MPS;
+    st->integ_x      = 0.0;
+    st->integ_y      = 0.0;
+    st->guard_ptr    = (uint64_t)(uintptr_t)k_triplex_gains;
+    st->filter_iters = TRIPLEX_NOMINAL_ITERS;
+    st->tick_seq     = 0U;
+}
+
+void triplex_guidance_step(triplex_lane_state_t *st, const rcs_sensor_frame_t *sensor,
+                           double *out_fx_n, double *out_fy_n, uint32_t *out_crc) {
+    /* 1. Dereference guard_ptr (+0x30): non-canonical bit-flip causes real SIGSEGV */
+    const double *gains = (const double *)(uintptr_t)st->guard_ptr;
+    const double kp_vx = gains[0];
+    const double ki_vx = gains[1];
+    const double kp_y  = gains[2];
+    const double kd_y  = gains[3];
+
+    /* 2. Fixed-count observer refinement loop (+0x38 filter_iters):
+     * volatile sink ensures compiler cannot elide loop when filter_iters is
+     * bit-flipped to 0x40000004 (1B+ iterations -> triggers SCHED_SPORADIC cap).
+     */
+    volatile double observer_sink = 0.0;
+    double est_x  = st->est_x_m;
+    double est_y  = st->est_y_m;
+    double est_vx = st->est_vx_mps;
+    double est_vy = st->est_vy_mps;
+    const double alpha = 0.75;
+
+    for (uint32_t iter = 0; iter < st->filter_iters; iter++) {
+        est_x  += alpha * (sensor->x_m    - est_x);
+        est_y  += alpha * (sensor->y_m    - est_y);
+        est_vx += alpha * (sensor->vx_mps - est_vx);
+        est_vy += alpha * (sensor->vy_mps - est_vy);
+        observer_sink = est_x * 1e-12;
+    }
+    (void)observer_sink;
+
+    st->est_x_m    = est_x;
+    st->est_y_m    = est_y;
+    st->est_vx_mps = est_vx;
+    st->est_vy_mps = est_vy;
+    st->tick_seq   = sensor->tick;
+
+    if (sensor->phase != PHASE_APPROACH) {
+        *out_fx_n = 0.0;
+        *out_fy_n = 0.0;
+        *out_crc  = triplex_canonical_crc(st, 0.0, 0.0);
+        return;
+    }
+
+    /* Smooth square-root-rational braking glide slope */
+    double x_pos = (est_x > 0.0) ? est_x : 0.0;
+    double vx_ref = -(0.030 + (0.32 * x_pos) / sqrt(x_pos + 0.90));
+    double err_vx = vx_ref - est_vx;
+
+    /* Update axial integrator ONLY while uncorrupted so a live IEEE-754
+     * exponent SEU inside st->integ_x (+0x20..+0x27) propagates straight into
+     * raw_fx and exposes the silent corruption to the 2oo3 voter.
+     */
+    if (isfinite(st->integ_x) && fabs(st->integ_x) < 1.0) {
+        st->integ_x = clamp_d(st->integ_x + err_vx * TRIPLEX_DT_SEC, -0.25, 0.25);
+    }
+    if (isfinite(st->integ_y) && fabs(st->integ_y) < 1.0) {
+        st->integ_y = clamp_d(st->integ_y - est_y * TRIPLEX_DT_SEC, -0.25, 0.25);
+    }
+
+    const double n = TRIPLEX_LEO_N_RAD_S;
+    const double m = TRIPLEX_CRAFT_MASS_KG;
+    double ff_x = -m * (2.0 * n * est_vy + 3.0 * n * n * est_x);
+    double ff_y =  m * (2.0 * n * est_vx);
+
+    double raw_fx = kp_vx * err_vx + ki_vx * st->integ_x + ff_x;
+    double raw_fy = -kp_y * est_y - kd_y * est_vy + 15.0 * st->integ_y + ff_y;
+
+    double fx = sanitize_thrust(raw_fx);
+    double fy = sanitize_thrust(raw_fy);
+
+    *out_fx_n = fx;
+    *out_fy_n = fy;
+    *out_crc  = triplex_canonical_crc(st, fx, fy);
+}
+

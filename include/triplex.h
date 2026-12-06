@@ -169,6 +169,188 @@ typedef struct {
 
 _Static_assert(sizeof(triplex_scrub_state_t) == 56, "triplex_scrub_state_t must be 56 bytes");
 
+/* ============================================================================
+ * IPC & Device Protocol Structures
+ * ========================================================================== */
+
+typedef struct {
+    uint32_t tick;
+    uint32_t phase;
+    uint64_t timestamp_ns;
+    double   x_m;
+    double   y_m;
+    double   vx_mps;
+    double   vy_mps;
+} rcs_sensor_frame_t;
+
+typedef struct {
+    uint32_t tick;
+    uint32_t vote_outcome;
+    double   fx_n;
+    double   fy_n;
+    uint32_t arbiter_token;
+    uint32_t flags;
+} rcs_thruster_cmd_t;
+
+typedef struct {
+    uint16_t type;       /* QNX _IO_MSG or host triplex_lane_msg_type_t */
+    uint16_t subtype;    /* triplex_lane_msg_type_t */
+    uint32_t lane_id;
+    int32_t  pid;
+    uint32_t tick_seq;
+    uint64_t state_vaddr;
+    uint64_t cpu_ns;
+    double   fx_n;
+    double   fy_n;
+    uint32_t crc32c;
+    uint32_t valid;
+    triplex_scrub_state_t state;
+} triplex_lane_msg_t;
+
+typedef struct {
+    uint32_t cmd;          /* triplex_work_cmd_t */
+    uint32_t expected_tick;
+    rcs_sensor_frame_t sensor;
+    uint32_t has_scrub;
+    uint32_t reserved;
+    triplex_scrub_state_t scrub;
+} triplex_work_reply_t;
+
+/* ============================================================================
+ * Plant, Voter, Histogram, & Telemetry Structures
+ * ========================================================================== */
+
+typedef struct {
+    double   x_m;
+    double   y_m;
+    double   vx_mps;
+    double   vy_mps;
+    double   last_fx_n;
+    double   last_fy_n;
+    uint32_t tick;
+    uint32_t phase;
+    double   sim_time_s;
+    uint32_t unauthorized_writes;
+    uint32_t collision_count;
+} triplex_plant_t;
+
+typedef struct {
+    bool     valid;
+    bool     timed_out;
+    bool     crashed;
+    double   fx_n;
+    double   fy_n;
+    uint32_t crc32c;
+    uint64_t rtt_us;
+    uint64_t cpu_ns;
+    triplex_scrub_state_t state;
+} triplex_lane_reply_t;
+
+typedef struct {
+    uint32_t outcome;
+    double   voted_fx_n;
+    double   voted_fy_n;
+    uint32_t faulted_mask;  /* Bit i set if lane i diverged / timed out / crashed */
+    uint32_t agreed_crc;
+    bool     need_scrub;
+    bool     abort_latch;
+    triplex_scrub_state_t scrub_state;
+} triplex_vote_result_t;
+
+typedef struct {
+    uint64_t buckets[TRIPLEX_HIST_BUCKETS];
+    uint64_t count;
+    uint64_t sum_us;
+    uint64_t min_us;
+    uint64_t max_us;
+} triplex_hist_t;
+
+typedef struct {
+    uint64_t tick;
+    uint64_t ts_ms;
+    char     level[8];
+    char     msg[128];
+} triplex_event_t;
+
+typedef struct {
+    int32_t  pid;
+    uint64_t state_vaddr;
+    uint32_t status;
+    uint32_t faults_total;
+    uint32_t crc32c;
+    uint32_t reserved;
+    double   raw_fx_n;
+    double   raw_fy_n;
+    uint64_t last_rtt_us;
+    uint64_t cpu_ns;
+    uint64_t last_heal_us;
+    uint64_t last_seu_addr;
+    uint8_t  last_seu_old;
+    uint8_t  last_seu_new;
+    uint8_t  pad[6];
+} triplex_lane_telemetry_t;
+
+typedef struct {
+    char     target_label[48];
+    uint32_t mode;
+    uint32_t hog_mode;
+    uint32_t vote_outcome;
+    bool     abort_latched;
+    triplex_plant_t plant;
+    double   voted_fx_n;
+    double   voted_fy_n;
+    double   max_corrupt_fx_n;
+    uint64_t total_ticks;
+    uint64_t unanimous_ticks;
+    uint64_t masked_ticks;
+    uint64_t corrupted_prevented;
+    uint64_t missed_cycles;
+    uint64_t total_seus;
+    uint64_t total_heals;
+    uint64_t last_heal_us;
+    uint64_t max_heal_us;
+    triplex_hist_t cycle_hist;
+    triplex_hist_t vote_hist;
+    triplex_lane_telemetry_t lanes[TRIPLEX_NUM_LANES];
+    uint32_t event_head;
+    uint32_t event_count;
+    triplex_event_t events[TRIPLEX_EVENT_RING_SIZE];
+} triplex_telemetry_t;
+
+/* ============================================================================
+ * Core Portable Functions (src/triplex_core.c)
+ * ========================================================================== */
+
+uint32_t triplex_crc32c(const void *data, size_t len);
+uint32_t triplex_canonical_crc(const triplex_lane_state_t *st, double fx_n, double fy_n);
+
+void triplex_state_extract_scrub(const triplex_lane_state_t *st, triplex_scrub_state_t *out);
+void triplex_state_apply_scrub(triplex_lane_state_t *st, const triplex_scrub_state_t *in,
+                               const double *gains_ptr);
+
+void triplex_plant_init(triplex_plant_t *p);
+void triplex_plant_step(triplex_plant_t *p, double fx_n, double fy_n);
+
+const double *triplex_default_gains(void);
+void triplex_guidance_init(triplex_lane_state_t *st);
+void triplex_guidance_step(triplex_lane_state_t *st, const rcs_sensor_frame_t *sensor,
+                           double *out_fx_n, double *out_fy_n, uint32_t *out_crc);
+
+void triplex_vote(uint32_t mode, const triplex_lane_reply_t replies[TRIPLEX_NUM_LANES],
+                  bool *io_abort_latch, triplex_vote_result_t *out);
+
+void triplex_hist_init(triplex_hist_t *h);
+void triplex_hist_record(triplex_hist_t *h, uint64_t value_us);
+uint64_t triplex_hist_percentile(const triplex_hist_t *h, double q);
+
+void triplex_telemetry_init(triplex_telemetry_t *t, const char *target_label);
+void triplex_log_event(triplex_telemetry_t *t, uint64_t ts_ms, const char *level, const char *msg);
+size_t triplex_telemetry_to_json(const triplex_telemetry_t *t, char *buf, size_t cap);
+
+const char *triplex_mode_name(uint32_t mode);
+const char *triplex_phase_name(uint32_t phase);
+const char *triplex_vote_name(uint32_t outcome);
+const char *triplex_lane_status_name(uint32_t status);
 
 #ifdef __cplusplus
 }

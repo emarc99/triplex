@@ -1,0 +1,15 @@
+# Local legacy plan archive & build outputs
+.archive/
+TRIPLEX_PLAN.md
+build/
+vm/
+*.o
+*.a
+*.kev
+*.log
+*.tmp
+*.key
+.env
+local/
+output/
+__pycache__/

@@ -364,3 +364,53 @@ void triplex_vote(uint32_t mode, const triplex_lane_reply_t replies[TRIPLEX_NUM_
     out->need_scrub   = false;
 }
 
+/* ============================================================================
+ * Fixed-Memory Log2 Histogram (Zero Allocation in RT Loop)
+ * ========================================================================== */
+
+void triplex_hist_init(triplex_hist_t *h) {
+    memset(h, 0, sizeof(*h));
+    h->min_us = UINT64_MAX;
+}
+
+void triplex_hist_record(triplex_hist_t *h, uint64_t value_us) {
+    size_t b = 0;
+    if (value_us >= 2ULL) {
+        uint64_t v = value_us;
+        while (v >= 2ULL && b + 1 < TRIPLEX_HIST_BUCKETS) {
+            v >>= 1;
+            b++;
+        }
+    }
+    h->buckets[b]++;
+    h->count++;
+    h->sum_us += value_us;
+    if (value_us < h->min_us) h->min_us = value_us;
+    if (value_us > h->max_us) h->max_us = value_us;
+}
+
+uint64_t triplex_hist_percentile(const triplex_hist_t *h, double q) {
+    if (h->count == 0) return 0ULL;
+    double target = q * (double)h->count;
+    if (target < 1.0) target = 1.0;
+
+    uint64_t cum = 0;
+    for (size_t b = 0; b < TRIPLEX_HIST_BUCKETS; b++) {
+        uint64_t c = h->buckets[b];
+        if (c == 0) continue;
+        if ((double)(cum + c) >= target) {
+            uint64_t lo = (b == 0) ? 0ULL : (1ULL << b);
+            uint64_t hi = (b == 0) ? 1ULL : ((1ULL << (b + 1)) - 1ULL);
+            double frac = (target - (double)cum) / (double)c;
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            uint64_t est = lo + (uint64_t)llround(frac * (double)(hi - lo));
+            if (est < h->min_us) est = h->min_us;
+            if (est > h->max_us) est = h->max_us;
+            return est;
+        }
+        cum += c;
+    }
+    return h->max_us;
+}
+

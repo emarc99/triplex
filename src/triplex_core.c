@@ -414,3 +414,205 @@ uint64_t triplex_hist_percentile(const triplex_hist_t *h, double q) {
     return h->max_us;
 }
 
+/* ============================================================================
+ * Telemetry Snapshot & Static JSON Serialization
+ * ========================================================================== */
+
+void triplex_telemetry_init(triplex_telemetry_t *t, const char *target_label) {
+    memset(t, 0, sizeof(*t));
+    snprintf(t->target_label, sizeof(t->target_label), "%s",
+             target_label ? target_label : "Unknown");
+    t->mode = TRIPLEX_MODE_TRIPLEX_2OO3;
+    triplex_plant_init(&t->plant);
+    triplex_hist_init(&t->cycle_hist);
+    triplex_hist_init(&t->vote_hist);
+}
+
+void triplex_log_event(triplex_telemetry_t *t, uint64_t ts_ms, const char *level, const char *msg) {
+    uint32_t idx = t->event_head % TRIPLEX_EVENT_RING_SIZE;
+    triplex_event_t *ev = &t->events[idx];
+    ev->tick = t->total_ticks;
+    ev->ts_ms = ts_ms;
+    snprintf(ev->level, sizeof(ev->level), "%s", level ? level : "INFO");
+    snprintf(ev->msg, sizeof(ev->msg), "%s", msg ? msg : "");
+    t->event_head = (t->event_head + 1U) % TRIPLEX_EVENT_RING_SIZE;
+    if (t->event_count < TRIPLEX_EVENT_RING_SIZE) {
+        t->event_count++;
+    }
+}
+
+const char *triplex_mode_name(uint32_t mode) {
+    switch (mode) {
+    case TRIPLEX_MODE_SINGLE:       return "1-Lane (No Redundancy)";
+    case TRIPLEX_MODE_DUAL_1OO2:    return "1oo2 Dual (Fail-Abort)";
+    case TRIPLEX_MODE_TRIPLEX_2OO3: return "3oo3 Triplex (2oo3 Self-Healing)";
+    default:                        return "Unknown";
+    }
+}
+
+const char *triplex_phase_name(uint32_t phase) {
+    switch (phase) {
+    case PHASE_APPROACH:  return "APPROACH";
+    case PHASE_DOCKED:    return "DOCKED";
+    case PHASE_ABORTED:   return "ABORTED";
+    case PHASE_COLLISION: return "COLLISION";
+    default:              return "UNKNOWN";
+    }
+}
+
+const char *triplex_vote_name(uint32_t outcome) {
+    switch (outcome) {
+    case VOTE_NONE:           return "NONE";
+    case VOTE_SINGLE:         return "SINGLE";
+    case VOTE_1OO2_AGREE:     return "1OO2_AGREE";
+    case VOTE_1OO2_ABORT:     return "1OO2_ABORT";
+    case VOTE_3OO3_UNANIMOUS: return "3OO3_UNANIMOUS";
+    case VOTE_2OO3_MASKED:    return "2OO3_MASKED";
+    case VOTE_2OO2_DEGRADED:  return "2OO2_DEGRADED";
+    case VOTE_SAFE_HOLD:      return "SAFE_HOLD";
+    default:                  return "UNKNOWN";
+    }
+}
+
+const char *triplex_lane_status_name(uint32_t status) {
+    switch (status) {
+    case LANE_OFFLINE:         return "OFFLINE";
+    case LANE_SYNCED:          return "SYNCED";
+    case LANE_DIVERGED_SDC:    return "DIVERGED_SDC";
+    case LANE_HANG_SEFI:       return "HANG_SEFI";
+    case LANE_CRASHED_SIGSEGV: return "CRASHED_SIGSEGV";
+    case LANE_RESPAWNING:      return "RESPAWNING";
+    default:                   return "UNKNOWN";
+    }
+}
+
+static size_t append_json_escaped(char *dst, size_t cap, size_t off, const char *s) {
+    for (size_t i = 0; s[i] != '\0'; i++) {
+        unsigned char c = (unsigned char)s[i];
+        const char *esc = NULL;
+        char tmp[8];
+        if (c == '\"') esc = "\\\"";
+        else if (c == '\\') esc = "\\\\";
+        else if (c == '\n') esc = "\\n";
+        else if (c == '\r') esc = "\\r";
+        else if (c == '\t') esc = "\\t";
+        else if (c < 0x20) {
+            snprintf(tmp, sizeof(tmp), "\\u%04x", (unsigned)c);
+            esc = tmp;
+        }
+        if (esc) {
+            size_t el = strlen(esc);
+            if (off + el < cap) memcpy(dst + off, esc, el);
+            off += el;
+        } else {
+            if (off + 1 < cap) dst[off] = (char)c;
+            off++;
+        }
+    }
+    return off;
+}
+
+size_t triplex_telemetry_to_json(const triplex_telemetry_t *t, char *buf, size_t cap) {
+    size_t off = 0;
+#define J_APPEND(...) do { \
+    int n_ = snprintf(buf + (off < cap ? off : cap), \
+                      (off < cap ? cap - off : 0), __VA_ARGS__); \
+    if (n_ > 0) off += (size_t)n_; \
+} while (0)
+
+    uint64_t cyc_p50 = triplex_hist_percentile(&t->cycle_hist, 0.50);
+    uint64_t cyc_p99 = triplex_hist_percentile(&t->cycle_hist, 0.99);
+    uint64_t cyc_max = t->cycle_hist.count ? t->cycle_hist.max_us : 0ULL;
+    uint64_t vot_p50 = triplex_hist_percentile(&t->vote_hist, 0.50);
+    uint64_t vot_p99 = triplex_hist_percentile(&t->vote_hist, 0.99);
+    uint64_t vot_max = t->vote_hist.count ? t->vote_hist.max_us : 0ULL;
+
+    J_APPEND("{\"target\":\"");
+    off = append_json_escaped(buf, cap, off, t->target_label);
+    J_APPEND("\",\"mode\":%u,\"mode_name\":\"%s\",\"hog_mode\":%u,"
+             "\"vote_outcome\":%u,\"vote_name\":\"%s\",\"abort_latched\":%s,"
+             "\"plant\":{\"x_m\":%.4f,\"y_m\":%.4f,\"vx_mps\":%.4f,\"vy_mps\":%.4f,"
+             "\"last_fx_n\":%.3f,\"last_fy_n\":%.3f,\"tick\":%u,\"phase\":%u,"
+             "\"phase_name\":\"%s\",\"sim_time_s\":%.2f,\"unauthorized_writes\":%u,"
+             "\"collision_count\":%u},"
+             "\"voted_fx_n\":%.3f,\"voted_fy_n\":%.3f,\"max_corrupt_fx_n\":%.3f,"
+             "\"counters\":{\"total_ticks\":%llu,\"unanimous_ticks\":%llu,"
+             "\"masked_ticks\":%llu,\"corrupted_prevented\":%llu,\"missed_cycles\":%llu,"
+             "\"total_seus\":%llu,\"total_heals\":%llu,\"last_heal_us\":%llu,"
+             "\"max_heal_us\":%llu},"
+             "\"cycle_us\":{\"count\":%llu,\"p50\":%llu,\"p99\":%llu,\"max\":%llu,\"buckets\":[",
+             t->mode, triplex_mode_name(t->mode), t->hog_mode,
+             t->vote_outcome, triplex_vote_name(t->vote_outcome),
+             t->abort_latched ? "true" : "false",
+             t->plant.x_m, t->plant.y_m, t->plant.vx_mps, t->plant.vy_mps,
+             t->plant.last_fx_n, t->plant.last_fy_n, t->plant.tick, t->plant.phase,
+             triplex_phase_name(t->plant.phase), t->plant.sim_time_s,
+             t->plant.unauthorized_writes, t->plant.collision_count,
+             t->voted_fx_n, t->voted_fy_n, t->max_corrupt_fx_n,
+             (unsigned long long)t->total_ticks,
+             (unsigned long long)t->unanimous_ticks,
+             (unsigned long long)t->masked_ticks,
+             (unsigned long long)t->corrupted_prevented,
+             (unsigned long long)t->missed_cycles,
+             (unsigned long long)t->total_seus,
+             (unsigned long long)t->total_heals,
+             (unsigned long long)t->last_heal_us,
+             (unsigned long long)t->max_heal_us,
+             (unsigned long long)t->cycle_hist.count,
+             (unsigned long long)cyc_p50,
+             (unsigned long long)cyc_p99,
+             (unsigned long long)cyc_max);
+
+    for (size_t b = 0; b < TRIPLEX_HIST_BUCKETS; b++) {
+        J_APPEND("%s%llu", (b > 0 ? "," : ""), (unsigned long long)t->cycle_hist.buckets[b]);
+    }
+    J_APPEND("]},\"vote_us\":{\"count\":%llu,\"p50\":%llu,\"p99\":%llu,\"max\":%llu},"
+             "\"lanes\":[",
+             (unsigned long long)t->vote_hist.count,
+             (unsigned long long)vot_p50,
+             (unsigned long long)vot_p99,
+             (unsigned long long)vot_max);
+
+    for (size_t i = 0; i < TRIPLEX_NUM_LANES; i++) {
+        const triplex_lane_telemetry_t *ln = &t->lanes[i];
+        J_APPEND("%s{\"id\":%zu,\"pid\":%d,\"state_vaddr\":\"0x%llx\","
+                 "\"status\":%u,\"status_name\":\"%s\",\"faults_total\":%u,"
+                 "\"crc32c\":\"0x%08x\",\"raw_fx_n\":%.3f,\"raw_fy_n\":%.3f,"
+                 "\"last_rtt_us\":%llu,\"cpu_ns\":%llu,\"last_heal_us\":%llu,"
+                 "\"last_seu_addr\":\"0x%llx\",\"last_seu_old\":\"0x%02x\","
+                 "\"last_seu_new\":\"0x%02x\"}",
+                 (i > 0 ? "," : ""), i, ln->pid, (unsigned long long)ln->state_vaddr,
+                 ln->status, triplex_lane_status_name(ln->status), ln->faults_total,
+                 ln->crc32c, ln->raw_fx_n, ln->raw_fy_n,
+                 (unsigned long long)ln->last_rtt_us,
+                 (unsigned long long)ln->cpu_ns,
+                 (unsigned long long)ln->last_heal_us,
+                 (unsigned long long)ln->last_seu_addr,
+                 (unsigned)ln->last_seu_old,
+                 (unsigned)ln->last_seu_new);
+    }
+
+    J_APPEND("],\"events\":[");
+    uint32_t cnt = t->event_count;
+    uint32_t start = (t->event_count < TRIPLEX_EVENT_RING_SIZE)
+                     ? 0U
+                     : t->event_head;
+    for (uint32_t i = 0; i < cnt; i++) {
+        uint32_t idx = (start + i) % TRIPLEX_EVENT_RING_SIZE;
+        const triplex_event_t *ev = &t->events[idx];
+        J_APPEND("%s{\"tick\":%llu,\"ts_ms\":%llu,\"level\":\"%s\",\"msg\":\"",
+                 (i > 0 ? "," : ""),
+                 (unsigned long long)ev->tick,
+                 (unsigned long long)ev->ts_ms,
+                 ev->level);
+        off = append_json_escaped(buf, cap, off, ev->msg);
+        J_APPEND("\"}");
+    }
+    J_APPEND("]}");
+
+    if (cap > 0) {
+        buf[(off < cap) ? off : (cap - 1)] = '\0';
+    }
+#undef J_APPEND
+    return off;
+}

@@ -252,3 +252,115 @@ void triplex_guidance_step(triplex_lane_state_t *st, const rcs_sensor_frame_t *s
     *out_crc  = triplex_canonical_crc(st, fx, fy);
 }
 
+/* ============================================================================
+ * 2oo3 Exact Quorum Voter (plus 1-Lane and 1oo2 Dual baselines)
+ * ========================================================================== */
+
+static bool replies_match(const triplex_lane_reply_t *a, const triplex_lane_reply_t *b) {
+    if (!a->valid || !b->valid) return false;
+    if (a->crc32c != b->crc32c) return false;
+    if (llround(a->fx_n * 1000.0) != llround(b->fx_n * 1000.0)) return false;
+    if (llround(a->fy_n * 1000.0) != llround(b->fy_n * 1000.0)) return false;
+    return true;
+}
+
+void triplex_vote(uint32_t mode, const triplex_lane_reply_t replies[TRIPLEX_NUM_LANES],
+                  bool *io_abort_latch, triplex_vote_result_t *out) {
+    memset(out, 0, sizeof(*out));
+
+    if (mode == TRIPLEX_MODE_SINGLE) {
+        if (replies[0].valid) {
+            out->outcome    = VOTE_SINGLE;
+            out->voted_fx_n = sanitize_thrust(replies[0].fx_n);
+            out->voted_fy_n = sanitize_thrust(replies[0].fy_n);
+            out->agreed_crc = replies[0].crc32c;
+            out->scrub_state = replies[0].state;
+        } else {
+            out->outcome      = VOTE_SAFE_HOLD;
+            out->faulted_mask = 0x1U;
+            out->abort_latch  = true;
+            if (io_abort_latch) *io_abort_latch = true;
+        }
+        return;
+    }
+
+    if (mode == TRIPLEX_MODE_DUAL_1OO2) {
+        bool already_aborted = (io_abort_latch && *io_abort_latch);
+        if (!already_aborted && replies_match(&replies[0], &replies[1])) {
+            out->outcome     = VOTE_1OO2_AGREE;
+            out->voted_fx_n  = sanitize_thrust(replies[0].fx_n);
+            out->voted_fy_n  = sanitize_thrust(replies[0].fy_n);
+            out->agreed_crc  = replies[0].crc32c;
+            out->scrub_state = replies[0].state;
+        } else {
+            /* 1oo2 cannot tell which of the 2 channels lied: must abort! */
+            out->outcome     = VOTE_1OO2_ABORT;
+            out->abort_latch = true;
+            if (io_abort_latch) *io_abort_latch = true;
+            if (!replies[0].valid) out->faulted_mask |= 0x1U;
+            if (!replies[1].valid) out->faulted_mask |= 0x2U;
+            if (replies[0].valid && replies[1].valid &&
+                !replies_match(&replies[0], &replies[1])) {
+                out->faulted_mask |= 0x3U;
+            }
+        }
+        return;
+    }
+
+    /* TRIPLEX_MODE_TRIPLEX_2OO3 */
+    bool m01 = replies_match(&replies[0], &replies[1]);
+    bool m02 = replies_match(&replies[0], &replies[2]);
+    bool m12 = replies_match(&replies[1], &replies[2]);
+
+    if (m01 && m02) {
+        out->outcome      = VOTE_3OO3_UNANIMOUS;
+        out->voted_fx_n   = sanitize_thrust(replies[0].fx_n);
+        out->voted_fy_n   = sanitize_thrust(replies[0].fy_n);
+        out->agreed_crc   = replies[0].crc32c;
+        out->scrub_state  = replies[0].state;
+        out->faulted_mask = 0U;
+        out->need_scrub   = false;
+        return;
+    }
+
+    if (m01) {
+        out->outcome      = replies[2].valid ? VOTE_2OO3_MASKED : VOTE_2OO2_DEGRADED;
+        out->voted_fx_n   = sanitize_thrust(replies[0].fx_n);
+        out->voted_fy_n   = sanitize_thrust(replies[0].fy_n);
+        out->agreed_crc   = replies[0].crc32c;
+        out->scrub_state  = replies[0].state;
+        out->faulted_mask = (1U << 2);
+        out->need_scrub   = true;
+        return;
+    }
+
+    if (m02) {
+        out->outcome      = replies[1].valid ? VOTE_2OO3_MASKED : VOTE_2OO2_DEGRADED;
+        out->voted_fx_n   = sanitize_thrust(replies[0].fx_n);
+        out->voted_fy_n   = sanitize_thrust(replies[0].fy_n);
+        out->agreed_crc   = replies[0].crc32c;
+        out->scrub_state  = replies[0].state;
+        out->faulted_mask = (1U << 1);
+        out->need_scrub   = true;
+        return;
+    }
+
+    if (m12) {
+        out->outcome      = replies[0].valid ? VOTE_2OO3_MASKED : VOTE_2OO2_DEGRADED;
+        out->voted_fx_n   = sanitize_thrust(replies[1].fx_n);
+        out->voted_fy_n   = sanitize_thrust(replies[1].fy_n);
+        out->agreed_crc   = replies[1].crc32c;
+        out->scrub_state  = replies[1].state;
+        out->faulted_mask = (1U << 0);
+        out->need_scrub   = true;
+        return;
+    }
+
+    /* Fewer than 2 agreeing lanes: fail-safe zero-thrust hold */
+    out->outcome      = VOTE_SAFE_HOLD;
+    out->voted_fx_n   = 0.0;
+    out->voted_fy_n   = 0.0;
+    out->faulted_mask = 0x7U;
+    out->need_scrub   = false;
+}
+

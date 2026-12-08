@@ -47,8 +47,40 @@ static void on_sig(int sig) {
  * secpol is active, plus arbiter token and registered arbiter PID check).
  */
 static bool is_client_authorized_arbiter(resmgr_context_t *ctp, const rcs_thruster_cmd_t *cmd) {
-    (void)ctp;
-    return (cmd->arbiter_token == TRIPLEX_ARBITER_TOKEN);
+    if (cmd->arbiter_token != TRIPLEX_ARBITER_TOKEN) {
+        return false;
+    }
+
+    if (g_secpol != NULL && g_arbiter_type_id != SECPOL_INVALID_TYPE) {
+        struct _client_info *cinfo = NULL;
+        if (iofunc_client_info_ext(ctp, 0, &cinfo,
+                                   _NTO_CLIENTINFO_GETGROUPS | _NTO_CLIENTINFO_GETTYPEID) != EOK ||
+            cinfo == NULL) {
+            return false;
+        }
+        bool ok = false;
+        if ((cinfo->flags & _NTO_CI_TYPE_ID) != 0U) {
+            uint32_t client_tid = *(const uint32_t *)(const void *)&cinfo->cred.grouplist[cinfo->cred.ngroups];
+            ok = (client_tid == g_arbiter_type_id);
+        }
+        iofunc_client_info_ext_free(&cinfo);
+        if (!ok) {
+            return false;
+        }
+    }
+
+    pid_t caller = ctp->info.pid;
+    if (g_authorized_arbiter_pid == 0) {
+        g_authorized_arbiter_pid = caller;
+    } else if (caller != g_authorized_arbiter_pid) {
+        /* Allow takeover only if previous arbiter exited */
+        if (kill(g_authorized_arbiter_pid, 0) == -1 && errno == ESRCH) {
+            g_authorized_arbiter_pid = caller;
+        } else {
+            return false;
+        }
+    }
+    return true;
 }
 
 static int sensors_io_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {

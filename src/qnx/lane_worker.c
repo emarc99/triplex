@@ -61,6 +61,36 @@ int main(int argc, char *argv[]) {
     triplex_lane_state_t *st = (triplex_lane_state_t *)page;
     triplex_guidance_init(st);
 
+    /* Pin lane_id 0/1/2 onto distinct cores 1/2/3 (CPU 0 reserved for arbiter) */
+    uint32_t target_cpu = 1U + lane_id;
+    unsigned runmask = (1U << target_cpu);
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)runmask) == -1) {
+        /* Fallback cleanly if VM booted with fewer cores */
+        (void)errno;
+    }
+
+    /* Post-APS QNX 8.0 deterministic CPU containment: SCHED_SPORADIC caps
+     * runaway SEFI loops at 1.5 ms per 10 ms period and drops priority to 12.
+     */
+    struct sched_param sp;
+    memset(&sp, 0, sizeof(sp));
+    sp.sched_priority        = TRIPLEX_SPORADIC_PRIO_HIGH;
+    sp.sched_ss_low_priority = TRIPLEX_SPORADIC_PRIO_LOW;
+    sp.sched_ss_max_repl     = TRIPLEX_SPORADIC_MAX_REPL;
+    sp.sched_ss_init_budget.tv_sec  = 0;
+    sp.sched_ss_init_budget.tv_nsec = TRIPLEX_SPORADIC_BUDGET_NS;
+    sp.sched_ss_repl_period.tv_sec  = 0;
+    sp.sched_ss_repl_period.tv_nsec = TRIPLEX_SPORADIC_PERIOD_NS;
+    if (SchedSet(0, 0, SCHED_SPORADIC, &sp) == -1) {
+        /* Try SCHED_FIFO if sporadic privilege restricted */
+        sp.sched_priority = TRIPLEX_SPORADIC_PRIO_HIGH;
+        SchedSet(0, 0, SCHED_FIFO, &sp);
+    }
+
+    /* Zero-trust ability lockdown: lane needs no spawn, pathspace, or debug */
+    procmgr_ability(0,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
+
     int coid = -1;
     for (int tries = 0; tries < 250 && g_running; tries++) {
         coid = name_open(TRIPLEX_LOCKSTEP_NAME, 0);

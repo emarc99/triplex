@@ -158,7 +158,126 @@ static int spawn_lane(uint32_t id) {
 }
 
 static void *hog_thread_fn(void *arg) { (void)arg; return NULL; }
-static void *state_resmgr_thread(void *arg) { (void)arg; return NULL; }
+
+/* ============================================================================
+ * Low-Priority Resource Manager Thread: /dev/triplex/state & /dev/triplex/ctl
+ * ========================================================================== */
+
+static int state_io_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb) {
+    int status = iofunc_read_verify(ctp, msg, ocb, NULL);
+    if (status != EOK) return status;
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
+
+    char local[TRIPLEX_JSON_CAP];
+    size_t total = 0;
+
+    pthread_mutex_lock(&g_snap_mtx);
+    total = g_json_len;
+    if (total >= sizeof(local)) total = sizeof(local) - 1U;
+    memcpy(local, g_json_snapshot, total);
+    local[total] = '\0';
+    pthread_mutex_unlock(&g_snap_mtx);
+
+    if ((size_t)ocb->offset >= total) {
+        MsgReply(ctp->rcvid, 0, NULL, 0);
+        return _RESMGR_NOREPLY;
+    }
+
+    size_t nleft = total - (size_t)ocb->offset;
+    size_t req = _IO_READ_GET_NBYTES(msg);
+    size_t nbytes = (req < nleft) ? req : nleft;
+
+    MsgReply(ctp->rcvid, (int)nbytes, local + ocb->offset, nbytes);
+    ocb->offset += (off_t)nbytes;
+    return _RESMGR_NOREPLY;
+}
+
+static int ctl_io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *ocb) {
+    int status = iofunc_write_verify(ctp, msg, ocb, NULL);
+    if (status != EOK) return status;
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
+
+    size_t nbytes = _IO_WRITE_GET_NBYTES(msg);
+    if (nbytes > 256U) return EMSGSIZE;
+    if (nbytes > (size_t)ctp->info.srcmsglen - (size_t)ctp->offset - sizeof(io_write_t)) {
+        return EBADMSG;
+    }
+
+    char cmd[257];
+    memset(cmd, 0, sizeof(cmd));
+    if (nbytes > 0U && resmgr_msgget(ctp, cmd, nbytes, sizeof(msg->i)) == -1) {
+        return errno;
+    }
+    cmd[nbytes] = '\0';
+    while (nbytes > 0U && (cmd[nbytes - 1U] == '\n' || cmd[nbytes - 1U] == '\r' || cmd[nbytes - 1U] == ' ')) {
+        cmd[--nbytes] = '\0';
+    }
+
+    pthread_mutex_lock(&g_snap_mtx);
+    if (strcmp(cmd, "mode single") == 0) g_pending_mode = TRIPLEX_MODE_SINGLE;
+    else if (strcmp(cmd, "mode dual") == 0) g_pending_mode = TRIPLEX_MODE_DUAL_1OO2;
+    else if (strcmp(cmd, "mode triplex") == 0) g_pending_mode = TRIPLEX_MODE_TRIPLEX_2OO3;
+    else if (strcmp(cmd, "reset") == 0) g_pending_reset = 1;
+    else if (strcmp(cmd, "hog off") == 0) g_pending_hog = HOG_OFF;
+    else if (strcmp(cmd, "hog low") == 0) g_pending_hog = HOG_LOW;
+    else if (strcmp(cmd, "hog high") == 0) g_pending_hog = HOG_HIGH;
+    else if (strncmp(cmd, "seu ", 4) == 0) {
+        snprintf(g_pending_seu_log, sizeof(g_pending_seu_log), "%s", cmd);
+        g_has_pending_seu_log = true;
+    }
+    pthread_mutex_unlock(&g_snap_mtx);
+
+    _IO_SET_WRITE_NBYTES(ctp, _IO_WRITE_GET_NBYTES(msg));
+    return _RESMGR_NPARTS(0);
+}
+
+static void *state_resmgr_thread(void *arg) {
+    (void)arg;
+    struct sched_param sp;
+    memset(&sp, 0, sizeof(sp));
+    sp.sched_priority = TRIPLEX_STATE_PRIO;
+    SchedSet(0, 0, SCHED_RR, &sp);
+
+    dispatch_t *dpp = dispatch_create();
+    if (dpp == NULL) return NULL;
+
+    resmgr_attr_t rattr;
+    memset(&rattr, 0, sizeof(rattr));
+    rattr.nparts_max = 1;
+    rattr.msg_max_size = 2048;
+
+    resmgr_connect_funcs_t c_st, c_ctl;
+    resmgr_io_funcs_t io_st, io_ctl;
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &c_st, _RESMGR_IO_NFUNCS, &io_st);
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &c_ctl, _RESMGR_IO_NFUNCS, &io_ctl);
+
+    io_st.read   = state_io_read;
+    io_ctl.write = ctl_io_write;
+
+    iofunc_attr_init(&g_attr_state, S_IFNAM | 0444, 0, 0);
+    iofunc_attr_init(&g_attr_ctl,   S_IFNAM | 0666, 0, 0);
+
+    secpol_file_t *sh = secpol_open(NULL, 0);
+    bool perms = false;
+
+    if (secpol_resmgr_attach(sh, dpp, &rattr, TRIPLEX_DEV_STATE, _FTYPE_ANY, 0,
+                             &c_st, &io_st, &g_attr_state, &perms) == -1) {
+        resmgr_attach(dpp, &rattr, TRIPLEX_DEV_STATE, _FTYPE_ANY, 0, &c_st, &io_st, &g_attr_state);
+    }
+    if (secpol_resmgr_attach(sh, dpp, &rattr, TRIPLEX_DEV_CTL, _FTYPE_ANY, 0,
+                             &c_ctl, &io_ctl, &g_attr_ctl, &perms) == -1) {
+        resmgr_attach(dpp, &rattr, TRIPLEX_DEV_CTL, _FTYPE_ANY, 0, &c_ctl, &io_ctl, &g_attr_ctl);
+    }
+
+    resmgr_context_t *ctp = resmgr_context_alloc(dpp);
+    while (g_running && ctp != NULL) {
+        ctp = resmgr_block(ctp);
+        if (ctp == NULL) break;
+        resmgr_handler(ctp);
+    }
+    if (sh != NULL) secpol_close(sh);
+    return NULL;
+}
 
 /* ============================================================================
  * Helpers for Lockstep Channel & RCS Device I/O

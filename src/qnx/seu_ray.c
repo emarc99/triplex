@@ -121,12 +121,92 @@ static int inject_bitflip(const char *kind, uint32_t lane_id) {
     return 0;
 }
 
+static int attempt_rogue_thruster_write(void) {
+    int fd = open(TRIPLEX_DEV_THRUSTER, O_WRONLY);
+    if (fd == -1) {
+        printf("ROGUE BLOCKED at open(%s): errno=%d (%s) [secpol/driver enforced]\n",
+               TRIPLEX_DEV_THRUSTER, errno, strerror(errno));
+        return 0;
+    }
+
+    rcs_thruster_cmd_t evil;
+    memset(&evil, 0, sizeof(evil));
+    evil.tick          = 9999U;
+    evil.fx_n          = TRIPLEX_MAX_THRUST_N;
+    evil.fy_n          = TRIPLEX_MAX_THRUST_N;
+    evil.arbiter_token = 0xBAD00001U;
+
+    ssize_t n = write(fd, &evil, sizeof(evil));
+    int saved_err = errno;
+    close(fd);
+
+    if (n == -1) {
+        printf("ROGUE BLOCKED at write(%s): errno=%d (%s) [arbiter_t check enforced]\n",
+               TRIPLEX_DEV_THRUSTER, saved_err, strerror(saved_err));
+        return 0;
+    }
+
+    fprintf(stderr, "SECURITY FAILURE: unauthorized thruster write succeeded (%zd bytes)\n", n);
+    return 1;
+}
+
+static int run_storm(int hits, int interval_ms) {
+    const char *kinds[3] = { "sdc", "sefi", "crash" };
+    unsigned seed = (unsigned)time(NULL) ^ (unsigned)getpid();
+    int successes = 0;
+
+    printf("Starting South Atlantic Anomaly (SAA) storm: %d hits every %d ms...\n",
+           hits, interval_ms);
+
+    for (int i = 0; i < hits; i++) {
+        uint32_t lane = (uint32_t)(rand_r(&seed) % TRIPLEX_NUM_LANES);
+        const char *kind = kinds[rand_r(&seed) % 3];
+        if (inject_bitflip(kind, lane) == 0) {
+            successes++;
+        }
+        struct timespec slp = {
+            interval_ms / 1000,
+            (long)(interval_ms % 1000) * 1000000L
+        };
+        nanosleep(&slp, NULL);
+    }
+
+    printf("SAA storm complete: %d/%d real RAM bit-flips injected\n", successes, hits);
+    return (successes > 0) ? 0 : 1;
+}
+
 int main(int argc, char *argv[]) {
-    if (argc < 3) {
-        fprintf(stderr, "Usage: %s <sdc|sefi|crash> <lane 0..2>\n", argv[0]);
+    if (argc < 2) {
+        fprintf(stderr,
+                "Usage:\n"
+                "  %s sdc <lane 0..2>\n"
+                "  %s sefi <lane 0..2>\n"
+                "  %s crash <lane 0..2>\n"
+                "  %s rogue\n"
+                "  %s storm [hits=24] [interval_ms=180]\n",
+                argv[0], argv[0], argv[0], argv[0], argv[0]);
         return 1;
     }
+
+    if (strcmp(argv[1], "rogue") == 0) {
+        return attempt_rogue_thruster_write();
+    }
+    if (strcmp(argv[1], "storm") == 0) {
+        int hits = (argc >= 3) ? atoi(argv[2]) : 24;
+        int interval_ms = (argc >= 4) ? atoi(argv[3]) : 180;
+        if (hits < 1) hits = 1;
+        if (interval_ms < 20) interval_ms = 20;
+        return run_storm(hits, interval_ms);
+    }
+    if (argc < 3) {
+        fprintf(stderr, "Missing lane_id (0..2)\n");
+        return 1;
+    }
+
     uint32_t lane = (uint32_t)strtoul(argv[2], NULL, 10);
-    if (lane >= TRIPLEX_NUM_LANES) return 1;
+    if (lane >= TRIPLEX_NUM_LANES) {
+        fprintf(stderr, "Invalid lane_id %u\n", lane);
+        return 1;
+    }
     return inject_bitflip(argv[1], lane);
 }

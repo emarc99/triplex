@@ -157,7 +157,54 @@ static int spawn_lane(uint32_t id) {
     return 0;
 }
 
-static void *hog_thread_fn(void *arg) { (void)arg; return NULL; }
+/* ============================================================================
+ * CPU 0 Interference Demonstration Thread (hog off / low=10 / high=63)
+ * ========================================================================== */
+
+static void *hog_thread_fn(void *arg) {
+    (void)arg;
+    ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)1U); /* Same CPU 0 as arbiter */
+
+    volatile uint64_t sink = 0;
+    uint32_t active_mode = HOG_OFF;
+
+    while (g_running) {
+        pthread_mutex_lock(&g_hog_mtx);
+        while (g_running && g_hog_state == HOG_OFF) {
+            active_mode = HOG_OFF;
+            pthread_cond_wait(&g_hog_cv, &g_hog_mtx);
+        }
+        uint32_t next_mode = g_hog_state;
+        pthread_mutex_unlock(&g_hog_mtx);
+
+        if (!g_running) break;
+
+        if (next_mode != active_mode) {
+            active_mode = next_mode;
+            struct sched_param sp;
+            memset(&sp, 0, sizeof(sp));
+            sp.sched_priority = (active_mode == HOG_HIGH) ? 63 : 10;
+            SchedSet(0, 0, SCHED_FIFO, &sp);
+        }
+
+        if (active_mode == HOG_LOW) {
+            /* Continuous busy spin at prio 10: arbiter (prio 62) preempts cleanly */
+            for (int k = 0; k < 20000; k++) {
+                sink += (uint64_t)k * 3ULL;
+            }
+        } else if (active_mode == HOG_HIGH) {
+            /* 1.5 ms CPU burst at prio 63 then 1.5 ms sleep to reveal priority contention */
+            uint64_t t0 = monotonic_ns();
+            while (monotonic_ns() - t0 < 1500000ULL) {
+                sink += 1ULL;
+            }
+            struct timespec slp = { 0, 1500000L };
+            nanosleep(&slp, NULL);
+        }
+    }
+    (void)sink;
+    return NULL;
+}
 
 /* ============================================================================
  * Low-Priority Resource Manager Thread: /dev/triplex/state & /dev/triplex/ctl

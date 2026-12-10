@@ -500,9 +500,47 @@ static void test_single_fault_proofs(void) {
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+
     test_abi_and_crc();
     test_voter_truth_table();
     test_histogram_and_nominal_docking();
     test_single_fault_proofs();
+
+    /* Baseline 1: 1-Lane fails under real /proc/<pid>/mem exponent bit-flip */
+    campaign_stats_t s1 = run_mp_campaign(TRIPLEX_MODE_SINGLE, 1, "sdc");
+    assert(s1.final_phase != PHASE_DOCKED);
+    printf("[PASS] Baseline 1-Lane failed docking on /proc/pid/mem SDC flip (phase=%s, x=%.2fm)\n",
+           triplex_phase_name(s1.final_phase), s1.final_x);
+
+    /* Baseline 2: 1oo2 Dual aborts thrusters under real /proc/<pid>/mem exponent bit-flip -> fails docking */
+    campaign_stats_t s2 = run_mp_campaign(TRIPLEX_MODE_DUAL_1OO2, 1, "sdc");
+    assert(s2.abort_latched);
+    assert(s2.final_phase != PHASE_DOCKED);
+    printf("[PASS] Baseline 1oo2 Dual forced thruster abort on /proc/pid/mem SDC flip (phase=%s, x=%.2fm, vx=%.2fm/s)\n",
+           triplex_phase_name(s2.final_phase), s2.final_x, s2.final_vx);
+
+    /* Triplex 3oo3: 24-hit randomized South Atlantic Anomaly storm (8 SDC + 8 SEFI + 8 SIGSEGV).
+     * Note: On WSL2, /proc/sys/kernel/core_pattern pipes SIGSEGV through /wsl-capture-crash
+     * (~29 ms socket EOF latency), so the 3 ms voter deadline cleanly masks both SEFI hangs
+     * and SIGSEGV crashes via timeout with 0 missed cycles.
+     */
+    campaign_stats_t s3 = run_mp_campaign(TRIPLEX_MODE_TRIPLEX_2OO3, 24, NULL);
+    assert(s3.final_phase == PHASE_DOCKED);
+    assert(s3.missed_cycles == 0ULL);
+    assert(s3.heals == 24ULL);
+    assert(s3.sdcs_observed == 8ULL);
+    assert((s3.sefis_observed + s3.segvs_observed) == 16ULL);
+    assert(s3.final_x <= TRIPLEX_DOCK_X_M);
+    assert(fabs(s3.final_vx) <= TRIPLEX_DOCK_VX_MAX_MPS);
+
+    printf("[PASS] Triplex 3oo3 DOCKED through 24 real /proc/pid/mem SEUs "
+           "(8 SDC + 16 SEFI/SIGSEGV) | missed=%llu heals=%llu max_heal=%llu us "
+           "x=%.3fm vx=%.3fm/s\n",
+           (unsigned long long)s3.missed_cycles,
+           (unsigned long long)s3.heals,
+           (unsigned long long)s3.max_heal_us,
+           s3.final_x, s3.final_vx);
+    fflush(stdout);
+
     return 0;
 }

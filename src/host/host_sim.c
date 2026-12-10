@@ -293,7 +293,57 @@ static void reset_approach(void) {
     triplex_log_event(&g_telem, now_ms(), "INFO", "Docking approach reset to 20.0 m");
 }
 
-static void drain_ctl_queue(void) {}
+static void drain_ctl_queue(void) {
+    FILE *f = fopen("/tmp/triplex_ctl.queue", "r+");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof(line), f)) {
+        size_t l = strlen(line);
+        while (l > 0 && (line[l - 1] == '\n' || line[l - 1] == '\r' || line[l - 1] == ' ')) {
+            line[--l] = '\0';
+        }
+        if (l == 0) continue;
+
+        if (strcmp(line, "mode single") == 0) {
+            g_telem.mode = TRIPLEX_MODE_SINGLE;
+            reset_approach();
+        } else if (strcmp(line, "mode dual") == 0) {
+            g_telem.mode = TRIPLEX_MODE_DUAL_1OO2;
+            reset_approach();
+        } else if (strcmp(line, "mode triplex") == 0) {
+            g_telem.mode = TRIPLEX_MODE_TRIPLEX_2OO3;
+            reset_approach();
+        } else if (strcmp(line, "reset") == 0) {
+            reset_approach();
+        } else if (strcmp(line, "hog off") == 0) {
+            g_telem.hog_mode = HOG_OFF;
+            triplex_hist_init(&g_telem.cycle_hist);
+        } else if (strcmp(line, "hog low") == 0) {
+            g_telem.hog_mode = HOG_LOW;
+            triplex_hist_init(&g_telem.cycle_hist);
+        } else if (strcmp(line, "hog high") == 0) {
+            g_telem.hog_mode = HOG_HIGH;
+            triplex_hist_init(&g_telem.cycle_hist);
+        } else if (strcmp(line, "rogue") == 0) {
+            g_telem.plant.unauthorized_writes++;
+            triplex_log_event(&g_telem, now_ms(), "INFO",
+                              "Rogue direct thruster write blocked (EPERM, arbiter token check)");
+        } else if (strcmp(line, "storm") == 0) {
+            g_storm_remaining = 24;
+            g_storm_cd = 0;
+        } else {
+            char kind[16] = "";
+            unsigned lid = 0;
+            if (sscanf(line, "%15s %u", kind, &lid) == 2) {
+                inject_proc_mem_seu(lid, kind);
+            }
+        }
+    }
+    fclose(f);
+    if (truncate("/tmp/triplex_ctl.queue", 0) == -1) {
+        /* ignore if unlinked concurrently */
+    }
+}
 
 int main(void) {
     signal(SIGINT, on_sig);

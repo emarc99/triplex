@@ -47,6 +47,11 @@ $(QNX_DIR)/triplex-mgr: src/qnx/triplex_mgr.c src/triplex_core.c include/triplex
 $(QNX_DIR)/seu-ray: src/qnx/seu_ray.c include/triplex.h | $(QNX_DIR)
 	$(QCC) $(CFLAGS_QNX) src/qnx/seu_ray.c -o $@
 
+$(QNX_DIR)/triplex-tui: src/triplex_tui.c include/triplex.h | $(QNX_DIR)
+	$(QCC) $(CFLAGS_QNX) src/triplex_tui.c -o $@
+
+$(QNX_DIR)/triplex-web: src/triplex_web.c include/triplex.h | $(QNX_DIR)
+	$(QCC) $(CFLAGS_QNX) src/triplex_web.c -o $@ -lsocket
 
 clean:
 	rm -rf build

@@ -258,6 +258,20 @@ static void handle_client(int cfd) {
             const char *err = "{\"error\":\"waiting for triplex telemetry\"}\n";
             send_http_reply(cfd, 503, "Service Unavailable", "application/json", err, strlen(err));
         }
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/cmd") == 0) {
+        const char *body = strstr(req, "\r\n\r\n");
+        body = body ? (body + 4) : "";
+        /* Accept either raw command text or {"cmd":"..."} */
+        char parsed_cmd[128] = "";
+        const char *cfield = strstr(body, "\"cmd\":\"");
+        if (cfield != NULL) {
+            cfield += 7;
+            size_t k = 0;
+            while (cfield[k] && cfield[k] != '\"' && k + 1U < sizeof(parsed_cmd)) {
+                parsed_cmd[k] = cfield[k];
+                k++;
+            }
+            parsed_cmd[k] = '\0';
         } else {
             snprintf(parsed_cmd, sizeof(parsed_cmd), "%s", body);
         }

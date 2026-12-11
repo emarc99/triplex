@@ -213,8 +213,27 @@
   </div>
 </div>
 
+<div class="grid-lanes" id="lanesRow"></div>
+
+<div class="grid-bot">
+  <div class="card">
+    <div class="card-hdr"><span>Voted Thrust (Green) vs Rejected Corrupt Output (Red)</span></div>
+    <canvas id="thrustCanvas" width="460" height="195"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-hdr"><span>100 Hz Cycle Period Log2 Histogram (us)</span><span class="mono" id="histStats">-</span></div>
+    <canvas id="histCanvas" width="420" height="195"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-hdr"><span>Kernel &amp; Voter Audit Trail</span><span class="mono" id="evCount">0 events</span></div>
+    <div class="events mono" id="eventsBox"></div>
+  </div>
+</div>
+
 <script>
 const trail = [];
+const thrustHist = [];
+
 async function sendCmd(cmd) {
   try {
     await fetch('/api/cmd', {
@@ -348,14 +367,164 @@ function drawDocking(d) {
   ctx.stroke();
 }
 
+function drawThrustChart(d) {
+  const c = document.getElementById('thrustCanvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  let worstRaw = d.voted_fx_n;
+  (d.lanes || []).forEach(l => {
+    if (Math.abs(l.raw_fx_n - d.voted_fx_n) > Math.abs(worstRaw - d.voted_fx_n)) {
+      worstRaw = l.raw_fx_n;
+    }
+  });
+  if (d.plant.tick <= 2 && thrustHist.length > 5) thrustHist.length = 0;
+  thrustHist.push({ voted: d.voted_fx_n, raw: worstRaw });
+  if (thrustHist.length > 140) thrustHist.shift();
+
+  const yMap = v => (H / 2) - (Math.max(-55, Math.min(55, v)) / 55) * (H * 0.43);
+
+  ctx.strokeStyle = '#1e2d47';
+  ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
+
+  const drawSeries = (key, color, lw) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    thrustHist.forEach((pt, i) => {
+      const x = (i / 139) * (W - 10) + 5;
+      const y = yMap(pt[key]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  };
+
+  drawSeries('raw', 'rgba(239, 68, 68, 0.8)', 1.5);
+  drawSeries('voted', '#22c55e', 2.2);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '10px monospace';
+  ctx.fillText('+50 N', 6, 14);
+  ctx.fillText('-50 N', 6, H - 6);
+}
+
+function drawHist(d) {
+  const c = document.getElementById('histCanvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const buckets = (d.cycle_us && d.cycle_us.buckets) ? d.cycle_us.buckets : [];
+  let maxC = 1;
+  buckets.forEach(v => { if (v > maxC) maxC = v; });
+
+  const padB = 22, padT = 16;
+  const barW = (W - 20) / Math.max(1, buckets.length);
+  buckets.forEach((v, i) => {
+    const bh = (v / maxC) * (H - padB - padT);
+    const x = 10 + i * barW;
+    const y = H - padB - bh;
+    ctx.fillStyle = i >= 14 ? '#f59e0b' : (i === 13 ? '#22c55e' : '#38bdf8');
+    ctx.fillRect(x + 1, y, Math.max(2, barW - 3), bh);
+  });
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '10px monospace';
+  ctx.fillText('1us', 10, H - 6);
+  ctx.fillText('~10ms (b13)', 10 + 13 * barW - 22, H - 6);
+  ctx.fillText('>524ms', W - 46, H - 6);
+}
+
+function renderLanes(d) {
+  const row = document.getElementById('lanesRow');
+  row.innerHTML = (d.lanes || []).map(l => {
+    const cpuMs = (l.cpu_ns / 1e6).toFixed(2);
+    const rtt = l.last_rtt_us;
+    const pct = Math.min(100, Math.round((rtt / 1500) * 100));
+    const diff = l.last_seu_addr !== '0x0'
+      ? `${l.last_seu_old} -> ${l.last_seu_new} @ ${l.last_seu_addr}`
+      : 'clean';
+    return `
+      <div class="card">
+        <div class="card-hdr">
+          <span>Lane ${l.id} &middot; CPU ${l.id + 1} (SCHED_SPORADIC)</span>
+          <span class="pill ${laneStatusClass(l.status_name)} mono">${l.status_name}</span>
+        </div>
+        <div class="lane-kv mono">
+          <span class="k">PID / State Page</span><span class="v">${l.pid} @ ${l.state_vaddr}</span>
+          <span class="k">CRC-32C</span><span class="v">${l.crc32c}</span>
+          <span class="k">Raw Fx / RTT</span><span class="v">${l.raw_fx_n.toFixed(2)} N / ${rtt} us</span>
+          <span class="k">CPU Time / Faults</span><span class="v">${cpuMs} ms / ${l.faults_total}</span>
+          <span class="k">Last SEU Diff</span><span class="v" style="color:${l.last_seu_addr !== '0x0' ? '#fca5a5' : '#94a3b8'}">${diff}</span>
+          <span class="k">Last Heal Latency</span><span class="v" style="color:#4ade80">${l.last_heal_us} us</span>
+        </div>
+        <div class="budget-bar" title="1.5 ms SCHED_SPORADIC high-prio step budget utilization">
+          <div class="budget-fill" style="width:${pct}%; background:${rtt > 1500 ? 'var(--red)' : 'var(--cyan)'}"></div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
 async function poll() {
   try {
     const res = await fetch('/api/state', { cache: 'no-store' });
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const d = await res.json();
+
+    document.getElementById('connDot').style.background = '#22c55e';
+    document.getElementById('targetLbl').textContent = '• ' + d.target;
+
+    document.getElementById('modeBadge').textContent = 'MODE: ' + d.mode_name;
+    const pb = document.getElementById('phaseBadge');
+    pb.textContent = 'PHASE: ' + d.plant.phase_name;
+    pb.className = 'pill mono ' + phaseClass(d.plant.phase_name);
+
+    const vb = document.getElementById('voteBadge');
+    vb.textContent = 'VOTE: ' + d.vote_name;
+    vb.className = 'pill mono ' + (d.vote_name === '3OO3_UNANIMOUS' || d.vote_name === '1OO2_AGREE' ? 'ok' :
+                                   (d.vote_name === '2OO3_MASKED' || d.vote_name === '2OO2_DEGRADED' ? 'warn' : 'bad'));
+
+    document.getElementById('simTimeLbl').textContent = `T+${d.plant.sim_time_s.toFixed(2)}s`;
+    document.getElementById('statX').textContent = d.plant.x_m.toFixed(2) + ' m';
+    document.getElementById('statY').textContent = (d.plant.y_m >= 0 ? '+' : '') + d.plant.y_m.toFixed(2) + ' m';
+    document.getElementById('statVx').textContent = d.plant.vx_mps.toFixed(3) + ' m/s';
+    document.getElementById('statFx').textContent = d.voted_fx_n.toFixed(2) + ' N';
+
+    const c = d.counters;
+    document.getElementById('kpiTicks').textContent = c.total_ticks;
+    document.getElementById('kpiMasked').textContent = c.corrupted_prevented;
+    document.getElementById('kpiMissed').textContent = c.missed_cycles;
+    document.getElementById('kpiHeals').textContent = `${c.total_seus} / ${c.total_heals}`;
+    document.getElementById('kpiHealUs').textContent = `${c.last_heal_us} / ${c.max_heal_us} us`;
+    document.getElementById('kpiRogue').textContent = d.plant.unauthorized_writes;
+
+    document.getElementById('jitterLbl').textContent =
+      `p50: ${d.cycle_us.p50} us / p99: ${d.cycle_us.p99} us / max: ${d.cycle_us.max} us`;
+    document.getElementById('histStats').textContent = `n=${d.cycle_us.count}`;
+
+    document.getElementById('btnSingle').classList.toggle('active', d.mode === 0);
+    document.getElementById('btnDual').classList.toggle('active', d.mode === 1);
+    document.getElementById('btnTriplex').classList.toggle('active', d.mode === 2);
+    document.getElementById('hogOff').classList.toggle('active', d.hog_mode === 0);
+    document.getElementById('hogLow').classList.toggle('active', d.hog_mode === 1);
+    document.getElementById('hogHigh').classList.toggle('active', d.hog_mode === 2);
+
     drawDocking(d);
-  } catch (e) {}
+    drawThrustChart(d);
+    drawHist(d);
+    renderLanes(d);
+
+    const evs = (d.events || []).slice().reverse();
+    document.getElementById('evCount').textContent = evs.length + ' events';
+    document.getElementById('eventsBox').innerHTML = evs.map(e =>
+      `<div class="ev ${e.level}"><span class="ev-tag">[${e.level}]</span><span>t=${e.tick}: ${e.msg}</span></div>`
+    ).join('');
+  } catch (err) {
+    document.getElementById('connDot').style.background = '#ef4444';
+  }
 }
+
 setInterval(poll, 120);
 poll();
 </script>

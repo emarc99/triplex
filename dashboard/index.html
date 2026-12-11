@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TRIPLEX — QNX 8.0 Radiation-Hardened Flight Computer</title>
+<style>
+  :root {
+    --bg: #060a11;
+    --panel: #0d1522;
+    --panel-2: #121c2e;
+    --border: #1e2d47;
+    --text: #e2e8f0;
+    --muted: #8b9bb4;
+    --cyan: #38bdf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top right, #0f1b31 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+    padding: 12px 16px;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 16px; margin-bottom: 12px;
+    gap: 12px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo-dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--cyan); box-shadow: 0 0 12px var(--cyan);
+  }
+  .title { font-size: 18px; font-weight: 800; letter-spacing: 0.08em; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill {
+    padding: 4px 10px; border-radius: 999px; font-weight: 700;
+    font-size: 11px; letter-spacing: 0.05em; border: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .pill.ok { color: var(--green); border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.1); }
+  .pill.info { color: var(--cyan); border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.1); }
+  .pill.warn { color: var(--amber); border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.12); }
+  .pill.bad { color: var(--red); border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.14); }
+
+  .grid-top {
+    display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-bottom: 12px;
+  }
+  .grid-lanes {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px;
+  }
+  .grid-bot {
+    display: grid; grid-template-columns: 1.1fr 1fr 1.15fr; gap: 12px;
+  }
+  @media (max-width: 1100px) {
+    .grid-top, .grid-lanes, .grid-bot { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .card-hdr {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted);
+  }
+
+  canvas {
+    display: block; width: 100%; background: #050910;
+    border: 1px solid #162235; border-radius: 8px;
+  }
+
+  .hud-stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px;
+  }
+  .stat-box {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 8px;
+  }
+  .stat-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+  .stat-val { font-size: 15px; font-weight: 700; margin-top: 1px; }
+
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px;
+  }
+  .ctrl-section { margin-top: 8px; }
+  .ctrl-title {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); margin-bottom: 5px; font-weight: 700;
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  button {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  button:hover { border-color: var(--cyan); background: #17253d; }
+  button.active { border-color: var(--cyan); background: rgba(56,189,248,0.18); color: var(--cyan); }
+  button.danger { border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+  button.danger:hover { background: rgba(239,68,68,0.2); border-color: var(--red); }
+  button.warn { border-color: rgba(245,158,11,0.45); color: #fcd34d; }
+  button.warn:hover { background: rgba(245,158,11,0.2); border-color: var(--amber); }
+
+  .lane-kv {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px;
+  }
+  .k { color: var(--muted); font-size: 11px; }
+  .v { text-align: right; font-weight: 600; }
+  .budget-bar {
+    height: 6px; background: #09101b; border-radius: 99px; overflow: hidden;
+    margin-top: 8px; border: 1px solid var(--border);
+  }
+  .budget-fill { height: 100%; background: var(--cyan); width: 10%; transition: width 0.15s; }
+
+  .events {
+    height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+    font-size: 11px;
+  }
+  .ev {
+    padding: 5px 8px; border-radius: 6px; background: var(--panel-2);
+    border-left: 3px solid var(--cyan); display: flex; gap: 8px; align-items: baseline;
+  }
+  .ev.FAULT { border-left-color: var(--red); }
+  .ev.MASKED { border-left-color: var(--amber); }
+  .ev.HEAL { border-left-color: var(--green); }
+  .ev.ABORT { border-left-color: var(--red); background: rgba(239,68,68,0.1); }
+  .ev-tag { font-weight: 700; min-width: 48px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo-dot" id="connDot"></div>
+    <div>
+      <div class="title">TRIPLEX <span class="sub" id="targetLbl">Connecting...</span></div>
+      <div class="sub">Software-Implemented Radiation Hardening &middot; 2oo3 Lockstep &middot; Live /proc RAM SEU Masking</div>
+    </div>
+  </div>
+  <div class="badges">
+    <span class="pill info mono" id="modeBadge">MODE: -</span>
+    <span class="pill info mono" id="phaseBadge">PHASE: -</span>
+    <span class="pill ok mono" id="voteBadge">VOTE: -</span>
+  </div>
+</header>
+
+<div class="grid-top">
+  <div class="card">
+    <div class="card-hdr">
+      <span>2D Clohessy-Wiltshire LEO Docking Corridor</span>
+      <span class="mono" id="simTimeLbl">T+0.00s</span>
+    </div>
+    <canvas id="dockCanvas" width="760" height="250"></canvas>
+    <div class="hud-stats">
+      <div class="stat-box"><div class="stat-lbl">Axial Range (X)</div><div class="stat-val mono" id="statX">20.00 m</div></div>
+      <div class="stat-box"><div class="stat-lbl">Lateral Drift (Y)</div><div class="stat-val mono" id="statY">+1.60 m</div></div>
+      <div class="stat-box"><div class="stat-lbl">Closing Rate (Vx)</div><div class="stat-val mono" id="statVx">-0.350 m/s</div></div>
+      <div class="stat-box"><div class="stat-lbl">Voted Thrust (Fx)</div><div class="stat-val mono" id="statFx">0.00 N</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span>Flight Assurance Metrics &amp; Fault Injector</span>
+      <span class="mono" id="jitterLbl">p50: - / p99: -</span>
+    </div>
+    <div class="kpi-grid">
+      <div class="stat-box"><div class="stat-lbl">100 Hz Ticks</div><div class="stat-val mono" id="kpiTicks">0</div></div>
+      <div class="stat-box"><div class="stat-lbl">Corruptions Masked</div><div class="stat-val mono" style="color:var(--green)" id="kpiMasked">0</div></div>
+      <div class="stat-box"><div class="stat-lbl">Missed Cycles</div><div class="stat-val mono" id="kpiMissed">0</div></div>
+      <div class="stat-box"><div class="stat-lbl">SEUs / Self-Heals</div><div class="stat-val mono" id="kpiHeals">0 / 0</div></div>
+      <div class="stat-box"><div class="stat-lbl">Last / Max Heal</div><div class="stat-val mono" id="kpiHealUs">0 / 0 us</div></div>
+      <div class="stat-box"><div class="stat-lbl">Rogue Writes Blocked</div><div class="stat-val mono" style="color:var(--cyan)" id="kpiRogue">0</div></div>
+    </div>
+
+    <div class="ctrl-section">
+      <div class="ctrl-title">Architecture Mode (Compare Baseline vs Triplex)</div>
+      <div class="btn-row">
+        <button id="btnSingle" onclick="sendCmd('mode single')">1-Lane (No Redundancy)</button>
+        <button id="btnDual" onclick="sendCmd('mode dual')">1oo2 Dual (Fail-Abort)</button>
+        <button id="btnTriplex" onclick="sendCmd('mode triplex')">3oo3 Triplex (2oo3 Heal)</button>
+        <button onclick="sendCmd('reset')">Reset 20m Approach</button>
+      </div>
+
+      <div class="ctrl-title">Cosmic-Ray /proc RAM Injection &amp; Security Controls</div>
+      <div class="btn-row">
+        <button class="danger" onclick="sendCmd('sdc 1')">Flip Exponent (+50N SDC, L1)</button>
+        <button class="danger" onclick="sendCmd('sefi 2')">Flip Loop Bound (SEFI Hang, L2)</button>
+        <button class="danger" onclick="sendCmd('crash 0')">Flip Guard Ptr (SIGSEGV, L0)</button>
+        <button class="warn" onclick="sendCmd('storm')">SAA 24-Hit Radiation Storm</button>
+        <button onclick="sendCmd('rogue')">Rogue /dev/rcs/thruster Attack</button>
+      </div>
+
+      <div class="ctrl-title">CPU 0 Priority Contention (Same Core as Arbiter Prio 62)</div>
+      <div class="btn-row">
+        <button id="hogOff" onclick="sendCmd('hog off')">Hog OFF</button>
+        <button id="hogLow" onclick="sendCmd('hog low')">Hog LOW (Prio 10)</button>
+        <button id="hogHigh" class="warn" onclick="sendCmd('hog high')">Hog HIGH (Prio 63)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const trail = [];
+async function sendCmd(cmd) {
+  try {
+    await fetch('/api/cmd', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: cmd
+    });
+  } catch (e) { console.error(e); }
+}
+
+function phaseClass(p) {
+  if (p === 'DOCKED') return 'ok';
+  if (p === 'APPROACH') return 'info';
+  return 'bad';
+}
+
+function laneStatusClass(s) {
+  if (s === 'SYNCED') return 'ok';
+  if (s === 'RESPAWNING') return 'warn';
+  return 'bad';
+}
+
+function drawDocking(d) {
+  const c = document.getElementById('dockCanvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Space grid
+  ctx.strokeStyle = '#111d30';
+  ctx.lineWidth = 1;
+  for (let x = 60; x < W; x += 64) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 25; y < H; y += 50) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  const xToPx = xm => 80 + Math.max(-1, Math.min(24, xm)) * ((W - 120) / 22);
+  const yToPx = ym => (H / 2) - Math.max(-4.5, Math.min(4.5, ym)) * (H / 10);
+
+  // Soft-capture glide cone
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+  ctx.beginPath();
+  ctx.moveTo(xToPx(0), yToPx(0.15));
+  ctx.lineTo(xToPx(22), yToPx(2.8));
+  ctx.lineTo(xToPx(22), yToPx(-2.8));
+  ctx.lineTo(xToPx(0), yToPx(-0.15));
+  ctx.closePath();
+  ctx.fill();
+
+  // Centerline
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath(); ctx.moveTo(xToPx(0), H/2); ctx.lineTo(W - 10, H/2); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // ISS Target Docking Port at x=0
+  const portX = xToPx(0);
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 2;
+  ctx.fillRect(14, H/2 - 58, portX - 18, 116);
+  ctx.strokeRect(14, H/2 - 58, portX - 18, 116);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(portX - 6, H/2 - 22, 8, 44);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText('ISS PORT', 22, H/2 + 4);
+
+  // Trajectory trail
+  const px = xToPx(d.plant.x_m), py = yToPx(d.plant.y_m);
+  if (d.plant.tick <= 2 && trail.length > 5) trail.length = 0;
+  trail.push({ x: px, y: py });
+  if (trail.length > 260) trail.shift();
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  trail.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+  ctx.stroke();
+
+  // Check if any lane attempted corrupt thrust recently
+  let corruptFx = d.voted_fx_n;
+  let hasCorrupt = false;
+  (d.lanes || []).forEach(l => {
+    if (l.status_name === 'DIVERGED_SDC' || Math.abs(l.raw_fx_n - d.voted_fx_n) > 8.0) {
+      corruptFx = l.raw_fx_n;
+      hasCorrupt = true;
+    }
+  });
+
+  // Thruster plume (voted)
+  if (Math.abs(d.voted_fx_n) > 1.0) {
+    const dir = d.voted_fx_n > 0 ? -1 : 1;
+    const len = 10 + (Math.abs(d.voted_fx_n) / 50) * 34;
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.78)';
+    ctx.beginPath();
+    ctx.moveTo(px + dir * 16, py - 5);
+    ctx.lineTo(px + dir * (16 + len), py);
+    ctx.lineTo(px + dir * 16, py + 5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Phantom blocked plume if SDC masked
+  if (hasCorrupt) {
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px, py, 24, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#fca5a5';
+    ctx.font = 'bold 11px monospace';
+    ctx.fillText(`REJECTED ${corruptFx.toFixed(1)}N`, Math.min(W - 140, px + 22), Math.max(20, py - 18));
+  }
+
+  // Chaser Spacecraft body
+  ctx.fillStyle = d.plant.phase_name === 'COLLISION' ? '#ef4444' :
+                  (d.plant.phase_name === 'DOCKED' ? '#22c55e' : '#e2e8f0');
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px - 16, py);
+  ctx.lineTo(px + 12, py - 11);
+  ctx.lineTo(px + 16, py - 7);
+  ctx.lineTo(px + 16, py + 7);
+  ctx.lineTo(px + 12, py + 11);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+async function poll() {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if (!res.ok) return;
+    const d = await res.json();
+    drawDocking(d);
+  } catch (e) {}
+}
+setInterval(poll, 120);
+poll();
+</script>
+</body>
+</html>

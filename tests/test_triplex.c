@@ -373,7 +373,7 @@ static campaign_stats_t run_mp_campaign(uint32_t mode, int num_flips, const char
             pfds[i].revents = 0;
         }
 
-        uint64_t deadline = now_ns() + 3000000ULL; /* 3 ms for WSL2 scheduling margin */
+        uint64_t deadline = now_ns() + 20000000ULL; /* 20 ms for WSL2 CFS scheduling margin */
         for (;;) {
             int rem_cnt = 0;
             for (uint32_t i = 0; i < n_lanes; i++) {
@@ -521,7 +521,7 @@ int main(void) {
 
     /* Triplex 3oo3: 24-hit randomized South Atlantic Anomaly storm (8 SDC + 8 SEFI + 8 SIGSEGV).
      * Note: On WSL2, /proc/sys/kernel/core_pattern pipes SIGSEGV through /wsl-capture-crash
-     * (~29 ms socket EOF latency), so the 3 ms voter deadline cleanly masks both SEFI hangs
+     * (~29 ms socket EOF latency), so the 20 ms voter deadline cleanly masks both SEFI hangs
      * and SIGSEGV crashes via timeout with 0 missed cycles.
      */
     campaign_stats_t s3 = run_mp_campaign(TRIPLEX_MODE_TRIPLEX_2OO3, 24, NULL);

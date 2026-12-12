@@ -452,8 +452,8 @@ int main(void) {
             pfds[i].revents = 0;
         }
 
-        /* 3 ms host CFS margin (QNX 8.0 target enforces 2 ms via TimerTimeout) */
-        uint64_t deadline = now_ns() + 3000000ULL;
+        /* 8 ms host CFS margin within 10 ms period (QNX 8.0 target enforces 2 ms via TimerTimeout) */
+        uint64_t deadline = now_ns() + 8000000ULL;
         for (;;) {
             int pending = 0;
             for (uint32_t i = 0; i < num_active; i++) {

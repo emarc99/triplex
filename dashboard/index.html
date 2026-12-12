@@ -150,6 +150,7 @@
     </div>
   </div>
   <div class="badges">
+    <span class="pill info mono" id="backendBadge" style="cursor:pointer" title="Click to toggle Live C11 Backend vs Standalone Browser Replica" onclick="toggleSimOverride()">SOURCE: PROBING...</span>
     <span class="pill info mono" id="modeBadge">MODE: -</span>
     <span class="pill info mono" id="phaseBadge">PHASE: -</span>
     <span class="pill ok mono" id="voteBadge">VOTE: -</span>
@@ -196,9 +197,9 @@
 
       <div class="ctrl-title">Cosmic-Ray /proc RAM Injection &amp; Security Controls</div>
       <div class="btn-row">
-        <button class="danger" onclick="sendCmd('sdc 1')">Flip Exponent (+50N SDC, L1)</button>
-        <button class="danger" onclick="sendCmd('sefi 2')">Flip Loop Bound (SEFI Hang, L2)</button>
-        <button class="danger" onclick="sendCmd('crash 0')">Flip Guard Ptr (SIGSEGV, L0)</button>
+        <button class="danger" onclick="injectFault('sdc')">Flip Exponent (+50N SDC)</button>
+        <button class="danger" onclick="injectFault('sefi')">Flip Loop Bound (SEFI Hang)</button>
+        <button class="danger" onclick="injectFault('crash')">Flip Guard Ptr (SIGSEGV)</button>
         <button class="warn" onclick="sendCmd('storm')">SAA 24-Hit Radiation Storm</button>
         <button onclick="sendCmd('rogue')">Rogue /dev/rcs/thruster Attack</button>
       </div>
@@ -233,8 +234,480 @@
 <script>
 const trail = [];
 const thrustHist = [];
+let currentMode = 2;
+let backendMode = 'probing'; // 'live' | 'sim'
+let forceBrowserSim = (window.location.protocol === 'file:');
+let lastProbeMs = 0;
+
+/* ============================================================================
+ * In-Browser 64-Byte State + CW RK2 + 2oo3 Lockstep Replica (Cloud Preview)
+ * Automatically activates when /api/state is absent (Vercel / GH Pages / file://)
+ * ========================================================================== */
+const BrowserSim = (() => {
+  const LEO_N = 0.001131;
+  const MASS = 420.0;
+  const DT = 0.010;
+  const MAX_T = 50.0;
+  const GAINS = [320.0, 120.0, 85.0, 320.0];
+  const MODE_NAMES = ['1-Lane (No Redundancy)', '1oo2 Dual (Fail-Abort)', '3oo3 Triplex (2oo3 Self-Healing)'];
+  const PHASE_NAMES = ['APPROACH', 'DOCKED', 'ABORTED', 'COLLISION'];
+  const VOTE_NAMES = ['NONE', 'SINGLE', '1OO2_AGREE', '1OO2_ABORT', '3OO3_UNANIMOUS', '2OO3_MASKED', '2OO2_DEGRADED', 'SAFE_HOLD'];
+  const STATUS_NAMES = ['OFFLINE', 'SYNCED', 'DIVERGED_SDC', 'HANG_SEFI', 'CRASHED_SIGSEGV', 'RESPAWNING'];
+
+  function crc32c(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      crc ^= bytes[i];
+      for (let b = 0; b < 8; b++) {
+        const mask = (crc & 1) ? 0x82F63B78 : 0;
+        crc = (crc >>> 1) ^ mask;
+      }
+    }
+    return (~crc) >>> 0;
+  }
+
+  function sanitizeThrust(v) {
+    if (Number.isNaN(v)) return MAX_T;
+    if (!Number.isFinite(v)) return v < 0 ? -MAX_T : MAX_T;
+    return Math.max(-MAX_T, Math.min(MAX_T, v));
+  }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  function createHist() {
+    return { buckets: new Array(20).fill(0), count: 0, sum: 0, min: Infinity, max: 0 };
+  }
+
+  function histRecord(h, us) {
+    const val = Math.max(0, Math.round(us));
+    let b = 0;
+    if (val >= 2) {
+      let v = val;
+      while (v >= 2 && b + 1 < 20) { v = Math.floor(v / 2); b++; }
+    }
+    h.buckets[b]++;
+    h.count++;
+    h.sum += val;
+    if (val < h.min) h.min = val;
+    if (val > h.max) h.max = val;
+  }
+
+  function histPct(h, q) {
+    if (h.count === 0) return 0;
+    const target = Math.max(1.0, q * h.count);
+    let cum = 0;
+    for (let b = 0; b < 20; b++) {
+      const c = h.buckets[b];
+      if (!c) continue;
+      if (cum + c >= target) {
+        const lo = b === 0 ? 0 : Math.pow(2, b);
+        const hi = b === 0 ? 1 : (Math.pow(2, b + 1) - 1);
+        const frac = clamp((target - cum) / c, 0, 1);
+        return clamp(Math.round(lo + frac * (hi - lo)), h.min, h.max);
+      }
+      cum += c;
+    }
+    return h.max;
+  }
+
+  function makeLane(id, basePid) {
+    const buf = new ArrayBuffer(64);
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    const baseAddr = 0x0000555508041000n + BigInt(id) * 0x110000n;
+    const lane = {
+      id,
+      pid: basePid + id,
+      stateVaddr: '0x' + (0x7f1a40000000n + BigInt(id) * 0x200000n).toString(16),
+      buf, dv, u8,
+      baseGuard: baseAddr,
+      status: 1,
+      faults: 0,
+      crc: 0,
+      rawFx: 0,
+      rawFy: 0,
+      rttUs: 18,
+      cpuNs: 0,
+      lastHealUs: 0,
+      lastSeuAddr: '0x0',
+      lastSeuOld: '0x00',
+      lastSeuNew: '0x00',
+      alive: true
+    };
+    initGuidance(lane);
+    return lane;
+  }
+
+  function initGuidance(l) {
+    l.dv.setFloat64(0x00, 20.0, true);
+    l.dv.setFloat64(0x08, 1.60, true);
+    l.dv.setFloat64(0x10, -0.35, true);
+    l.dv.setFloat64(0x18, -0.08, true);
+    l.dv.setFloat64(0x20, 0.0, true);
+    l.dv.setFloat64(0x28, 0.0, true);
+    l.dv.setBigUint64(0x30, l.baseGuard, true);
+    l.dv.setUint32(0x38, 4, true);
+    l.dv.setUint32(0x3C, 0, true);
+    l.alive = true;
+    l.status = 1;
+  }
+
+  function extractScrub(l) {
+    return {
+      est_x: l.dv.getFloat64(0x00, true),
+      est_y: l.dv.getFloat64(0x08, true),
+      est_vx: l.dv.getFloat64(0x10, true),
+      est_vy: l.dv.getFloat64(0x18, true),
+      integ_x: l.dv.getFloat64(0x20, true),
+      integ_y: l.dv.getFloat64(0x28, true),
+      filter_iters: l.dv.getUint32(0x38, true),
+      tick_seq: l.dv.getUint32(0x3C, true)
+    };
+  }
+
+  function applyScrub(l, s) {
+    l.dv.setFloat64(0x00, s.est_x, true);
+    l.dv.setFloat64(0x08, s.est_y, true);
+    l.dv.setFloat64(0x10, s.est_vx, true);
+    l.dv.setFloat64(0x18, s.est_vy, true);
+    l.dv.setFloat64(0x20, s.integ_x, true);
+    l.dv.setFloat64(0x28, s.integ_y, true);
+    l.dv.setBigUint64(0x30, l.baseGuard, true);
+    l.dv.setUint32(0x38, s.filter_iters, true);
+    l.dv.setUint32(0x3C, s.tick_seq, true);
+  }
+
+  function canonicalCrc(l, fx, fy) {
+    const cbuf = new ArrayBuffer(72);
+    const cdv = new DataView(cbuf);
+    const cu8 = new Uint8Array(cbuf);
+    cdv.setFloat64(0,  l.dv.getFloat64(0x00, true), true);
+    cdv.setFloat64(8,  l.dv.getFloat64(0x08, true), true);
+    cdv.setFloat64(16, l.dv.getFloat64(0x10, true), true);
+    cdv.setFloat64(24, l.dv.getFloat64(0x18, true), true);
+    cdv.setFloat64(32, l.dv.getFloat64(0x20, true), true);
+    cdv.setFloat64(40, l.dv.getFloat64(0x28, true), true);
+    cdv.setUint32(48,  l.dv.getUint32(0x38, true), true);
+    cdv.setUint32(52,  l.dv.getUint32(0x3C, true), true);
+    cdv.setBigInt64(56, BigInt(Math.round(sanitizeThrust(fx) * 1000)), true);
+    cdv.setBigInt64(64, BigInt(Math.round(sanitizeThrust(fy) * 1000)), true);
+    return crc32c(cu8);
+  }
+
+  function stepGuidance(l, plant) {
+    if (!l.alive) return { valid: false, crashed: true };
+    const gp = l.dv.getBigUint64(0x30, true);
+    if ((gp & 0x0000800000000000n) !== 0n) {
+      l.alive = false;
+      l.status = 4; // CRASHED_SIGSEGV
+      return { valid: false, crashed: true };
+    }
+    const iters = l.dv.getUint32(0x38, true);
+    if (iters > 1000) {
+      l.status = 3; // HANG_SEFI
+      l.rttUs = 2000;
+      l.cpuNs += 1500000;
+      return { valid: false, timedOut: true };
+    }
+
+    let estX = l.dv.getFloat64(0x00, true);
+    let estY = l.dv.getFloat64(0x08, true);
+    let estVx = l.dv.getFloat64(0x10, true);
+    let estVy = l.dv.getFloat64(0x18, true);
+    for (let i = 0; i < iters; i++) {
+      estX  += 0.75 * (plant.x - estX);
+      estY  += 0.75 * (plant.y - estY);
+      estVx += 0.75 * (plant.vx - estVx);
+      estVy += 0.75 * (plant.vy - estVy);
+    }
+    l.dv.setFloat64(0x00, estX, true);
+    l.dv.setFloat64(0x08, estY, true);
+    l.dv.setFloat64(0x10, estVx, true);
+    l.dv.setFloat64(0x18, estVy, true);
+    l.dv.setUint32(0x3C, plant.tick, true);
+
+    if (plant.phase !== 0) {
+      const crc = canonicalCrc(l, 0, 0);
+      l.crc = crc; l.rawFx = 0; l.rawFy = 0; l.rttUs = 14 + l.id * 2; l.cpuNs += 14000;
+      return { valid: true, fx: 0, fy: 0, crc, state: extractScrub(l) };
+    }
+
+    const xPos = Math.max(0.0, estX);
+    const vxRef = -(0.030 + (0.32 * xPos) / Math.sqrt(xPos + 0.90));
+    const errVx = vxRef - estVx;
+    let ix = l.dv.getFloat64(0x20, true);
+    let iy = l.dv.getFloat64(0x28, true);
+    if (Number.isFinite(ix) && Math.abs(ix) < 1.0) {
+      ix = clamp(ix + errVx * DT, -0.25, 0.25);
+      l.dv.setFloat64(0x20, ix, true);
+    }
+    if (Number.isFinite(iy) && Math.abs(iy) < 1.0) {
+      iy = clamp(iy - estY * DT, -0.25, 0.25);
+      l.dv.setFloat64(0x28, iy, true);
+    }
+
+    const ffX = -MASS * (2 * LEO_N * estVy + 3 * LEO_N * LEO_N * estX);
+    const ffY = MASS * (2 * LEO_N * estVx);
+    const rawFx = GAINS[0] * errVx + GAINS[1] * ix + ffX;
+    const rawFy = -GAINS[2] * estY - GAINS[3] * estVy + 15.0 * iy + ffY;
+    const fx = sanitizeThrust(rawFx);
+    const fy = sanitizeThrust(rawFy);
+    const crc = canonicalCrc(l, fx, fy);
+    l.crc = crc; l.rawFx = fx; l.rawFy = fy;
+    l.rttUs = 16 + ((plant.tick + l.id) % 14);
+    l.cpuNs += l.rttUs * 1000;
+    return { valid: true, fx, fy, crc, state: extractScrub(l) };
+  }
+
+  let nextPid = 4100;
+  const st = {
+    mode: 2,
+    hogMode: 0,
+    voteOutcome: 4,
+    abortLatched: false,
+    plant: { x: 20.0, y: 1.60, vx: -0.35, vy: -0.08, lastFx: 0, lastFy: 0, tick: 0, phase: 0, simT: 0, unauth: 0 },
+    votedFx: 0, votedFy: 0,
+    totalTicks: 0, unanTicks: 0, maskedTicks: 0, prevented: 0, missed: 0,
+    totalSeus: 0, totalHeals: 0, lastHealUs: 0, maxHealUs: 0,
+    cycHist: createHist(),
+    lanes: [makeLane(0, 4100), makeLane(1, 4100), makeLane(2, 4100)],
+    events: [],
+    stormLeft: 0, stormCd: 0
+  };
+  nextPid = 4103;
+
+  function logEv(level, msg) {
+    st.events.push({ tick: st.totalTicks, ts_ms: Math.round(performance.now()), level, msg });
+    if (st.events.length > 24) st.events.shift();
+  }
+  logEv('INFO', 'Standalone 64-byte Browser Replica active (QNX 8.0 target absent)');
+
+  function reset() {
+    st.abortLatched = false;
+    st.plant = { x: 20.0, y: 1.60, vx: -0.35, vy: -0.08, lastFx: 0, lastFy: 0, tick: 0, phase: 0, simT: 0, unauth: st.plant.unauth };
+    st.stormLeft = 0;
+    st.lanes.forEach(l => {
+      initGuidance(l);
+      l.lastSeuAddr = '0x0'; l.lastSeuOld = '0x00'; l.lastSeuNew = '0x00';
+    });
+    logEv('INFO', 'Docking approach reset to 20.0 m');
+  }
+
+  function inject(kind, lid) {
+    const l = st.lanes[lid];
+    if (!l || !l.alive) return;
+    const map = { sdc: [0x27, 0x40], sefi: [0x3B, 0x40], crash: [0x35, 0x80] };
+    const spec = map[kind];
+    if (!spec) return;
+    const [off, mask] = spec;
+    const oldB = l.u8[off];
+    const newB = oldB ^ mask;
+    l.u8[off] = newB;
+    l.faults++;
+    st.totalSeus++;
+    const addr = '0x' + (BigInt(l.stateVaddr) + BigInt(off)).toString(16);
+    l.lastSeuAddr = addr;
+    l.lastSeuOld = '0x' + oldB.toString(16).padStart(2, '0');
+    l.lastSeuNew = '0x' + newB.toString(16).padStart(2, '0');
+    logEv('FAULT', `ArrayBuffer SEU [${kind}] L${lid} @ ${addr} (${l.lastSeuOld}->${l.lastSeuNew})`);
+  }
+
+  function cmd(raw) {
+    const s = (raw || '').trim();
+    if (s === 'mode single') { st.mode = 0; reset(); }
+    else if (s === 'mode dual') { st.mode = 1; reset(); }
+    else if (s === 'mode triplex') { st.mode = 2; reset(); }
+    else if (s === 'reset') { reset(); }
+    else if (s === 'hog off') { st.hogMode = 0; st.cycHist = createHist(); logEv('INFO', 'CPU 0 Hog OFF (hist reset)'); }
+    else if (s === 'hog low') { st.hogMode = 1; st.cycHist = createHist(); logEv('INFO', 'CPU 0 Hog LOW prio 10 (hist reset)'); }
+    else if (s === 'hog high') { st.hogMode = 2; st.cycHist = createHist(); logEv('INFO', 'CPU 0 Hog HIGH prio 63 (hist reset)'); }
+    else if (s === 'rogue') {
+      st.plant.unauth++;
+      logEv('INFO', 'Rogue /dev/rcs/thruster write blocked (EPERM: arbiter_t required)');
+    } else if (s === 'storm') {
+      st.stormLeft = 24; st.stormCd = 0;
+      logEv('INFO', 'SAA 24-hit radiation storm started');
+    } else {
+      const m = s.match(/^(sdc|sefi|crash)\s+([012])$/);
+      if (m) inject(m[1], Number(m[2]));
+    }
+  }
+
+  function matchR(a, b) {
+    return a && b && a.valid && b.valid && a.crc === b.crc &&
+      Math.round(a.fx * 1000) === Math.round(b.fx * 1000) &&
+      Math.round(a.fy * 1000) === Math.round(b.fy * 1000);
+  }
+
+  function stepOneTick() {
+    if (st.stormLeft > 0) {
+      if (st.stormCd <= 0) {
+        const kinds = ['sdc', 'sefi', 'crash'];
+        const activeCount = st.mode === 0 ? 1 : (st.mode === 1 ? 2 : 3);
+        const lid = Math.floor(Math.random() * activeCount);
+        inject(kinds[Math.floor(Math.random() * 3)], lid);
+        st.stormLeft--;
+        st.stormCd = 15;
+      } else {
+        st.stormCd--;
+      }
+    }
+
+    let cycUs = 10000 + Math.round((Math.random() - 0.5) * 80);
+    if (st.hogMode === 1) cycUs += Math.round(Math.random() * 30);
+    if (st.hogMode === 2) cycUs += Math.round(Math.random() * 2200);
+    histRecord(st.cycHist, cycUs);
+
+    const nActive = st.mode === 0 ? 1 : (st.mode === 1 ? 2 : 3);
+    const reps = [null, null, null];
+    for (let i = 0; i < nActive; i++) reps[i] = stepGuidance(st.lanes[i], st.plant);
+
+    let outcome = 7, vfx = 0, vfy = 0, faultMask = 0, needScrub = false, scrub = null;
+    if (st.mode === 0) {
+      if (reps[0] && reps[0].valid) { outcome = 1; vfx = reps[0].fx; vfy = reps[0].fy; }
+      else { outcome = 7; st.abortLatched = true; st.missed++; }
+    } else if (st.mode === 1) {
+      if (!st.abortLatched && matchR(reps[0], reps[1])) {
+        outcome = 2; vfx = reps[0].fx; vfy = reps[0].fy;
+      } else {
+        outcome = 3; st.abortLatched = true;
+        logEv('ABORT', '1oo2 dual mismatch: cannot isolate liar -> thrusters cut off');
+      }
+    } else {
+      const m01 = matchR(reps[0], reps[1]), m02 = matchR(reps[0], reps[2]), m12 = matchR(reps[1], reps[2]);
+      if (m01 && m02) {
+        outcome = 4; vfx = reps[0].fx; vfy = reps[0].fy;
+        st.unanTicks++;
+        st.lanes.forEach(l => l.status = 1);
+      } else if (m01 || m02 || m12) {
+        const bad = !m01 ? (m02 ? 1 : 0) : 2;
+        const good = bad === 0 ? 1 : 0;
+        outcome = (reps[bad] && reps[bad].valid) ? 5 : 6;
+        vfx = reps[good].fx; vfy = reps[good].fy;
+        scrub = reps[good].state;
+        faultMask = 1 << bad;
+        needScrub = true;
+        st.maskedTicks++; st.prevented++;
+        if (reps[bad] && reps[bad].valid) {
+          st.lanes[bad].status = 2;
+          logEv('MASKED', `SDC masked on L${bad}: raw Fx=${reps[bad].fx.toFixed(2)} N rejected, voted=${vfx.toFixed(2)} N`);
+        } else if (reps[bad] && reps[bad].timedOut) {
+          logEv('FAULT', `L${bad} timed out >2 ms (SCHED_SPORADIC 1.5 ms capped)`);
+        }
+      } else {
+        outcome = 7; st.missed++;
+      }
+    }
+
+    st.totalTicks++;
+    st.voteOutcome = outcome;
+    st.votedFx = vfx;
+    st.votedFy = vfy;
+
+    const p = st.plant;
+    if (p.phase === 0) {
+      const accel = (x, vx, vy, fx, fy) => [
+        (fx / MASS) + 2 * LEO_N * vy + 3 * LEO_N * LEO_N * x,
+        (fy / MASS) - 2 * LEO_N * vx
+      ];
+      const [ax1, ay1] = accel(p.x, p.vx, p.vy, vfx, vfy);
+      const [ax2, ay2] = accel(p.x + DT * p.vx, p.vx + DT * ax1, p.vy + DT * ay1, vfx, vfy);
+      p.x  += 0.5 * DT * (p.vx + p.vx + DT * ax1);
+      p.y  += 0.5 * DT * (p.vy + p.vy + DT * ay1);
+      p.vx += 0.5 * DT * (ax1 + ax2);
+      p.vy += 0.5 * DT * (ay1 + ay2);
+      p.lastFx = vfx; p.lastFy = vfy;
+      p.tick++; p.simT += DT;
+      if (p.x <= 0.10) {
+        if (Math.abs(p.vx) <= 0.08 && Math.abs(p.y) <= 0.06 && Math.abs(p.vy) <= 0.04 && p.x >= -0.05) p.phase = 1;
+        else if (p.x <= 0.0 || Math.abs(p.vx) > 0.12 || Math.abs(p.y) > 0.18) p.phase = 3;
+      } else if (p.x > 35.0 || Math.abs(p.y) > 12.0 || p.simT > 90.0) {
+        p.phase = 2;
+      }
+    }
+
+    if (st.mode === 2 && needScrub && scrub) {
+      for (let i = 0; i < 3; i++) {
+        if (faultMask & (1 << i)) {
+          const l = st.lanes[i];
+          const healUs = 6200 + Math.floor(Math.random() * 2800);
+          l.pid = nextPid++;
+          initGuidance(l);
+          applyScrub(l, scrub);
+          l.lastHealUs = healUs;
+          st.totalHeals++;
+          st.lastHealUs = healUs;
+          if (healUs > st.maxHealUs) st.maxHealUs = healUs;
+          logEv('HEAL', `Lane ${i} scrubbed & restored to 3oo3 lockstep in ${healUs} us`);
+        }
+      }
+    }
+  }
+
+  function snapshot() {
+    return {
+      target: 'Browser Replica (Cloud Preview — Live C11 Engine on QNX 8.0)',
+      mode: st.mode,
+      mode_name: MODE_NAMES[st.mode],
+      hog_mode: st.hogMode,
+      vote_outcome: st.voteOutcome,
+      vote_name: VOTE_NAMES[st.voteOutcome],
+      abort_latched: st.abortLatched,
+      plant: {
+        x_m: st.plant.x, y_m: st.plant.y, vx_mps: st.plant.vx, vy_mps: st.plant.vy,
+        last_fx_n: st.plant.lastFx, last_fy_n: st.plant.lastFy,
+        tick: st.plant.tick, phase: st.plant.phase, phase_name: PHASE_NAMES[st.plant.phase],
+        sim_time_s: st.plant.simT, unauthorized_writes: st.plant.unauth
+      },
+      voted_fx_n: st.votedFx,
+      voted_fy_n: st.votedFy,
+      counters: {
+        total_ticks: st.totalTicks, unanimous_ticks: st.unanTicks, masked_ticks: st.maskedTicks,
+        corrupted_prevented: st.prevented, missed_cycles: st.missed,
+        total_seus: st.totalSeus, total_heals: st.totalHeals,
+        last_heal_us: st.lastHealUs, max_heal_us: st.maxHealUs
+      },
+      cycle_us: {
+        count: st.cycHist.count,
+        p50: histPct(st.cycHist, 0.50),
+        p99: histPct(st.cycHist, 0.99),
+        max: st.cycHist.max,
+        buckets: st.cycHist.buckets
+      },
+      lanes: st.lanes.map(l => ({
+        id: l.id, pid: l.pid, state_vaddr: l.stateVaddr,
+        status: l.status, status_name: STATUS_NAMES[l.status],
+        faults_total: l.faults,
+        crc32c: '0x' + l.crc.toString(16).padStart(8, '0'),
+        raw_fx_n: l.rawFx, raw_fy_n: l.rawFy,
+        last_rtt_us: l.rttUs, cpu_ns: l.cpuNs, last_heal_us: l.lastHealUs,
+        last_seu_addr: l.lastSeuAddr, last_seu_old: l.lastSeuOld, last_seu_new: l.lastSeuNew
+      })),
+      events: st.events.slice()
+    };
+  }
+
+  return { step: (n) => { for (let i = 0; i < n; i++) stepOneTick(); }, cmd, snapshot };
+})();
+
+function toggleSimOverride() {
+  forceBrowserSim = !forceBrowserSim;
+  lastProbeMs = 0;
+  poll();
+}
+
+function injectFault(kind) {
+  let lid = 0;
+  if (currentMode === 1) lid = 1;
+  else if (currentMode === 2) lid = (kind === 'sdc' ? 1 : (kind === 'sefi' ? 2 : 0));
+  sendCmd(`${kind} ${lid}`);
+}
 
 async function sendCmd(cmd) {
+  if (backendMode === 'sim' || forceBrowserSim) {
+    BrowserSim.cmd(cmd);
+    return;
+  }
   try {
     await fetch('/api/cmd', {
       method: 'POST',
@@ -466,65 +939,91 @@ function renderLanes(d) {
   }).join('');
 }
 
-async function poll() {
-  try {
-    const res = await fetch('/api/state', { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const d = await res.json();
+function renderUI(d, isSim) {
+  currentMode = d.mode;
+  const bb = document.getElementById('backendBadge');
+  bb.textContent = isSim ? 'SOURCE: BROWSER REPLICA' : 'SOURCE: LIVE C11 TARGET';
+  bb.className = 'pill mono ' + (isSim ? 'warn' : 'ok');
 
-    document.getElementById('connDot').style.background = '#22c55e';
-    document.getElementById('targetLbl').textContent = '• ' + d.target;
+  document.getElementById('connDot').style.background = isSim ? '#f59e0b' : '#22c55e';
+  document.getElementById('targetLbl').textContent = '• ' + d.target;
 
-    document.getElementById('modeBadge').textContent = 'MODE: ' + d.mode_name;
-    const pb = document.getElementById('phaseBadge');
-    pb.textContent = 'PHASE: ' + d.plant.phase_name;
-    pb.className = 'pill mono ' + phaseClass(d.plant.phase_name);
+  document.getElementById('modeBadge').textContent = 'MODE: ' + d.mode_name;
+  const pb = document.getElementById('phaseBadge');
+  pb.textContent = 'PHASE: ' + d.plant.phase_name;
+  pb.className = 'pill mono ' + phaseClass(d.plant.phase_name);
 
-    const vb = document.getElementById('voteBadge');
-    vb.textContent = 'VOTE: ' + d.vote_name;
-    vb.className = 'pill mono ' + (d.vote_name === '3OO3_UNANIMOUS' || d.vote_name === '1OO2_AGREE' ? 'ok' :
-                                   (d.vote_name === '2OO3_MASKED' || d.vote_name === '2OO2_DEGRADED' ? 'warn' : 'bad'));
+  const vb = document.getElementById('voteBadge');
+  vb.textContent = 'VOTE: ' + d.vote_name;
+  vb.className = 'pill mono ' + (d.vote_name === '3OO3_UNANIMOUS' || d.vote_name === '1OO2_AGREE' ? 'ok' :
+                                 (d.vote_name === '2OO3_MASKED' || d.vote_name === '2OO2_DEGRADED' ? 'warn' : 'bad'));
 
-    document.getElementById('simTimeLbl').textContent = `T+${d.plant.sim_time_s.toFixed(2)}s`;
-    document.getElementById('statX').textContent = d.plant.x_m.toFixed(2) + ' m';
-    document.getElementById('statY').textContent = (d.plant.y_m >= 0 ? '+' : '') + d.plant.y_m.toFixed(2) + ' m';
-    document.getElementById('statVx').textContent = d.plant.vx_mps.toFixed(3) + ' m/s';
-    document.getElementById('statFx').textContent = d.voted_fx_n.toFixed(2) + ' N';
+  document.getElementById('simTimeLbl').textContent = `T+${d.plant.sim_time_s.toFixed(2)}s`;
+  document.getElementById('statX').textContent = d.plant.x_m.toFixed(2) + ' m';
+  document.getElementById('statY').textContent = (d.plant.y_m >= 0 ? '+' : '') + d.plant.y_m.toFixed(2) + ' m';
+  document.getElementById('statVx').textContent = d.plant.vx_mps.toFixed(3) + ' m/s';
+  document.getElementById('statFx').textContent = d.voted_fx_n.toFixed(2) + ' N';
 
-    const c = d.counters;
-    document.getElementById('kpiTicks').textContent = c.total_ticks;
-    document.getElementById('kpiMasked').textContent = c.corrupted_prevented;
-    document.getElementById('kpiMissed').textContent = c.missed_cycles;
-    document.getElementById('kpiHeals').textContent = `${c.total_seus} / ${c.total_heals}`;
-    document.getElementById('kpiHealUs').textContent = `${c.last_heal_us} / ${c.max_heal_us} us`;
-    document.getElementById('kpiRogue').textContent = d.plant.unauthorized_writes;
+  const c = d.counters;
+  document.getElementById('kpiTicks').textContent = c.total_ticks;
+  document.getElementById('kpiMasked').textContent = c.corrupted_prevented;
+  document.getElementById('kpiMissed').textContent = c.missed_cycles;
+  document.getElementById('kpiHeals').textContent = `${c.total_seus} / ${c.total_heals}`;
+  document.getElementById('kpiHealUs').textContent = `${c.last_heal_us} / ${c.max_heal_us} us`;
+  document.getElementById('kpiRogue').textContent = d.plant.unauthorized_writes;
 
-    document.getElementById('jitterLbl').textContent =
-      `p50: ${d.cycle_us.p50} us / p99: ${d.cycle_us.p99} us / max: ${d.cycle_us.max} us`;
-    document.getElementById('histStats').textContent = `n=${d.cycle_us.count}`;
+  document.getElementById('jitterLbl').textContent =
+    `p50: ${d.cycle_us.p50} us / p99: ${d.cycle_us.p99} us / max: ${d.cycle_us.max} us`;
+  document.getElementById('histStats').textContent = `n=${d.cycle_us.count}`;
 
-    document.getElementById('btnSingle').classList.toggle('active', d.mode === 0);
-    document.getElementById('btnDual').classList.toggle('active', d.mode === 1);
-    document.getElementById('btnTriplex').classList.toggle('active', d.mode === 2);
-    document.getElementById('hogOff').classList.toggle('active', d.hog_mode === 0);
-    document.getElementById('hogLow').classList.toggle('active', d.hog_mode === 1);
-    document.getElementById('hogHigh').classList.toggle('active', d.hog_mode === 2);
+  document.getElementById('btnSingle').classList.toggle('active', d.mode === 0);
+  document.getElementById('btnDual').classList.toggle('active', d.mode === 1);
+  document.getElementById('btnTriplex').classList.toggle('active', d.mode === 2);
+  document.getElementById('hogOff').classList.toggle('active', d.hog_mode === 0);
+  document.getElementById('hogLow').classList.toggle('active', d.hog_mode === 1);
+  document.getElementById('hogHigh').classList.toggle('active', d.hog_mode === 2);
 
-    drawDocking(d);
-    drawThrustChart(d);
-    drawHist(d);
-    renderLanes(d);
+  drawDocking(d);
+  drawThrustChart(d);
+  drawHist(d);
+  renderLanes(d);
 
-    const evs = (d.events || []).slice().reverse();
-    document.getElementById('evCount').textContent = evs.length + ' events';
-    document.getElementById('eventsBox').innerHTML = evs.map(e =>
-      `<div class="ev ${e.level}"><span class="ev-tag">[${e.level}]</span><span>t=${e.tick}: ${e.msg}</span></div>`
-    ).join('');
-  } catch (err) {
-    document.getElementById('connDot').style.background = '#ef4444';
-  }
+  const evs = (d.events || []).slice().reverse();
+  document.getElementById('evCount').textContent = evs.length + ' events';
+  document.getElementById('eventsBox').innerHTML = evs.map(e =>
+    `<div class="ev ${e.level}"><span class="ev-tag">[${e.level}]</span><span>t=${e.tick}: ${e.msg}</span></div>`
+  ).join('');
 }
 
+async function poll() {
+  const now = Date.now();
+  const shouldProbeLive = !forceBrowserSim && (backendMode !== 'sim' || (now - lastProbeMs > 5000));
+  if (shouldProbeLive) {
+    lastProbeMs = now;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 800);
+      const res = await fetch('/api/state', { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const d = await res.json();
+        backendMode = 'live';
+        renderUI(d, false);
+        return;
+      }
+    } catch (err) {
+      /* Fall back seamlessly to BrowserSim */
+    }
+  }
+  backendMode = 'sim';
+  renderUI(BrowserSim.snapshot(), true);
+}
+
+setInterval(() => {
+  if (backendMode === 'sim' || forceBrowserSim) {
+    BrowserSim.step(5); // 5 ticks / 50 ms = 100 Hz simulated flight loop
+  }
+}, 50);
 setInterval(poll, 120);
 poll();
 </script>

@@ -101,6 +101,10 @@ Run the interactive multi-process Mission Control demo locally:
    ./evidence/run_qnx_campaign.sh $VM_IP
    ```
 
+### 3. Zero-Build Cloud Preview (Vercel / GitHub Pages)
+
+[dashboard/index.html](dashboard/index.html) has zero npm/build dependencies. When served by `triplex-web` on QNX 8.0 or WSL2, it streams live C11 `/api/state` telemetry; when deployed as a static site (e.g., `vercel deploy` using [vercel.json](vercel.json), GitHub Pages, or opened directly via `file://`), it automatically activates an in-browser 64-byte `ArrayBuffer` + Castagnoli `CRC-32C` + Clohessy-Wiltshire RK2 simulation replica so reviewers can test `1-Lane`, `1oo2 Dual`, and `3oo3 Triplex` fault injection immediately.
+
 ---
 
 ## Verified Host POSIX Multi-Process Test Results (WSL2 Ubuntu 24.04)

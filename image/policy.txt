@@ -1,0 +1,41 @@
+# Triplex QNX 8.0 Security Policy (secpol)
+#
+# Recommended workflow per QNX SDP 8.0 System Security Guide:
+#   1. Boot initial VM in open generation mode (`--secpol=open`) with secpolgenerate.
+#   2. Exercise drv-rcs, triplex-mgr, triplex-lane, seu-ray, and triplex-web.
+#   3. Merge /dev/secpolgenerate/policy with the baseline confinement rules below.
+#   4. Compile with `secpolcompile -o secpol.bin image/policy.txt` and rebuild
+#      via `mkqnximage --secpol=secure --policy=image/policy.txt`.
+
+type rcs_t;
+type arbiter_t;
+type lane_t;
+type fault_t;
+type web_t;
+
+# Pathspace ownership: only the respective resource manager may attach its nodes
+allow_attach rcs_t /dev/rcs/*;
+allow_attach arbiter_t /dev/triplex/*;
+allow_attach arbiter_t /dev/name/local/triplex_lockstep;
+
+# Channel connect graph (closed-by-default: lane_t -> rcs_t is DENIED)
+allow arbiter_t rcs_t:channel connect;
+allow lane_t arbiter_t:channel connect;
+allow web_t arbiter_t:channel connect;
+allow fault_t arbiter_t:channel connect;
+
+# Optional rogue test visibility: allow fault_t open attempt against rcs_t so
+# drv-rcs's iofunc_client_info_ext(_NTO_CLIENTINFO_GETTYPEID) enforcement can
+# explicitly log EPERM and increment unauthorized_writes (omit in strict lockdown).
+allow fault_t rcs_t:channel connect;
+
+# Process manager abilities (least privilege per role)
+allow rcs_t self:ability { pathspace };
+allow arbiter_t self:ability { spawn pathspace xprocess_query signal };
+allow lane_t self:ability { };
+allow web_t self:ability { };
+allow fault_t self:ability { xprocess_debug };
+
+# Spawn transitions: arbiter_t may only spawn lane_t replicas; web_t may invoke fault_t
+allow arbiter_t lane_t:process spawn;
+allow web_t fault_t:process spawn;

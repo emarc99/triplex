@@ -1,0 +1,17 @@
+# Executed at the end of QNX 8.0 VM boot (local/snippets/post_start.custom)
+mkdir -p /data/triplex
+
+# Default open-mode launch (auto-starts 100 Hz orbital docking & web console):
+/usr/bin/drv-rcs &
+sleep 1
+/usr/bin/triplex-mgr /usr/bin/triplex-lane &
+sleep 1
+/usr/bin/triplex-web 8080 /usr/share/triplex/index.html &
+
+# When built with --secpol=secure --policy=image/policy.txt, replace the 3
+# launches above with typed launches:
+# on -T rcs_t     /usr/bin/drv-rcs &
+# sleep 1
+# on -T arbiter_t /usr/bin/triplex-mgr /usr/bin/triplex-lane &
+# sleep 1
+# on -T web_t     /usr/bin/triplex-web 8080 /usr/share/triplex/index.html &

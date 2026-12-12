@@ -1,0 +1,8 @@
+# Baked into QNX 8.0 target image via mkqnximage local/snippets/system_files.custom
+/usr/bin/drv-rcs=build/qnx/drv-rcs
+/usr/bin/triplex-lane=build/qnx/triplex-lane
+/usr/bin/triplex-mgr=build/qnx/triplex-mgr
+/usr/bin/seu-ray=build/qnx/seu-ray
+/usr/bin/triplex-tui=build/qnx/triplex-tui
+/usr/bin/triplex-web=build/qnx/triplex-web
+/usr/share/triplex/index.html=dashboard/index.html

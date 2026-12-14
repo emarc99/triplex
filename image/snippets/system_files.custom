@@ -1,8 +1,8 @@
-# Baked into QNX 8.0 target image via mkqnximage local/snippets/system_files.custom
-/usr/bin/drv-rcs=build/qnx/drv-rcs
-/usr/bin/triplex-lane=build/qnx/triplex-lane
-/usr/bin/triplex-mgr=build/qnx/triplex-mgr
-/usr/bin/seu-ray=build/qnx/seu-ray
-/usr/bin/triplex-tui=build/qnx/triplex-tui
-/usr/bin/triplex-web=build/qnx/triplex-web
-/usr/share/triplex/index.html=dashboard/index.html
+# Baked into QNX 8.0 target /system partition via mkqnximage local/snippets/system_files.custom
+[perms=555] bin/drv-rcs=build/qnx/drv-rcs
+[perms=555] bin/triplex-lane=build/qnx/triplex-lane
+[perms=555] bin/triplex-mgr=build/qnx/triplex-mgr
+[perms=555] bin/seu-ray=build/qnx/seu-ray
+[perms=555] bin/triplex-tui=build/qnx/triplex-tui
+[perms=555] bin/triplex-web=build/qnx/triplex-web
+[perms=444] share/triplex/index.html=dashboard/index.html

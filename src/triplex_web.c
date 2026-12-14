@@ -39,6 +39,7 @@ static void resolve_paths(const char *html_override) {
         snprintf(g_html_path, sizeof(g_html_path), "%s", html_override);
     } else {
         const char *cands[] = {
+            "/system/share/triplex/index.html",
             "/usr/share/triplex/index.html",
             "./dashboard/index.html",
             "../dashboard/index.html",
@@ -53,6 +54,7 @@ static void resolve_paths(const char *html_override) {
     }
 
     const char *seucands[] = {
+        "/system/bin/seu-ray",
         "/usr/bin/seu-ray",
         "./seu-ray",
         "./build/qnx/seu-ray",

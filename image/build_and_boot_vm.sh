@@ -45,13 +45,13 @@ fi
 
 echo "[build_and_boot_vm] Initializing mkqnximage in $VM_DIR..."
 if [ "$SECPOL_MODE" = "secure" ]; then
-    mkqnximage --type=qemu --arch=x86_64 --cpus=4 \
+    mkqnximage --type=qemu --arch=x86_64 --cpu=4 \
         --secpol=secure --policy="$REPO_DIR/image/policy.txt" \
-        "${SSH_OPT[@]}" --noprompt --build || true
+        "${SSH_OPT[@]}" --noprompt --build
 else
-    mkqnximage --type=qemu --arch=x86_64 --cpus=4 \
+    mkqnximage --type=qemu --arch=x86_64 --cpu=4 \
         --secure-procfs=no --secpol=open \
-        "${SSH_OPT[@]}" --noprompt --build || true
+        "${SSH_OPT[@]}" --noprompt --build
 fi
 
 mkdir -p "$VM_DIR/local/snippets"
@@ -69,5 +69,5 @@ echo "Start VM (4 vCPUs):  cd $VM_DIR && mkqnximage --run"
 echo "Get VM IP:           cd $VM_DIR && mkqnximage --getip"
 echo "Forward dashboard:   ssh -L 8080:<vm-ip>:8080 root@<vm-ip>"
 echo "Open in browser:     http://localhost:8080"
-echo "Run live TUI on VM:  ssh root@<vm-ip> /usr/bin/triplex-tui"
+echo "Run live TUI on VM:  ssh root@<vm-ip> /system/bin/triplex-tui"
 echo "Run evidence suite:  $REPO_DIR/evidence/run_qnx_campaign.sh <vm-ip>"

@@ -6,7 +6,9 @@ vm/
 *.o
 *.a
 *.kev
+!docs/artifacts/*.kev
 *.log
+!docs/artifacts/*.log
 *.tmp
 *.key
 .env

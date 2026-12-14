@@ -140,8 +140,10 @@ static int dispatch_command(const char *cmd_in) {
             return (wn == (ssize_t)len) ? 0 : -1;
         }
 
+        /* Accept both "sdc 1" and "seu sdc 1" prefixes */
+        const char *scmd = (strncmp(cmd, "seu ", 4) == 0) ? (cmd + 4) : cmd;
         char arg1[32] = "", arg2[32] = "";
-        int parts = sscanf(cmd, "%31s %31s", arg1, arg2);
+        int parts = sscanf(scmd, "%31s %31s", arg1, arg2);
         if (parts >= 1 && access(g_seubin_path, X_OK) == 0) {
             if (strcmp(arg1, "rogue") == 0 || strcmp(arg1, "storm") == 0) {
                 char *argv_s[] = { g_seubin_path, arg1, NULL };

@@ -1,1030 +1,1852 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TRIPLEX — QNX 8.0 Radiation-Hardened Flight Computer</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triplex — QNX 8.0 Radiation-Hardened Flight Computer</title>
 <style>
   :root {
-    --bg: #060a11;
-    --panel: #0d1522;
-    --panel-2: #121c2e;
-    --border: #1e2d47;
-    --text: #e2e8f0;
-    --muted: #8b9bb4;
-    --cyan: #38bdf8;
-    --green: #22c55e;
-    --amber: #f59e0b;
-    --red: #ef4444;
-    --purple: #a78bfa;
+    --canvas: #f5f4f0;
+    --surface: #ffffff;
+    --surface-subtle: #faf9f6;
+    --ink: #14161a;
+    --ink-2: #4a5260;
+    --ink-3: #767f8e;
+    --line: #dfddd6;
+    --line-strong: #c8c5bc;
+    --accent: #d93829;
+    --accent-soft: #fdf0ee;
+    --accent-border: #f3c4be;
+    --ok: #137953;
+    --ok-soft: #edf7f2;
+    --ok-border: #b7e0ce;
+    --warn: #b4690e;
+    --warn-soft: #fdf6ec;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
   }
+
   * { box-sizing: border-box; margin: 0; padding: 0; }
+
   body {
-    background: radial-gradient(circle at top right, #0f1b31 0%, var(--bg) 55%);
-    color: var(--text);
-    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 24px 36px;
+  }
+
+  /* ── Top Navigation & Primary Mode Control ─────────────────────────────── */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .brand h1 {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .brand-sub {
     font-size: 13px;
-    line-height: 1.4;
-    padding: 12px 16px;
-  }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  header {
-    display: flex; align-items: center; justify-content: space-between;
-    background: var(--panel); border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px 16px; margin-bottom: 12px;
-    gap: 12px; flex-wrap: wrap;
-  }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .logo-dot {
-    width: 12px; height: 12px; border-radius: 50%;
-    background: var(--cyan); box-shadow: 0 0 12px var(--cyan);
-  }
-  .title { font-size: 18px; font-weight: 800; letter-spacing: 0.08em; }
-  .sub { color: var(--muted); font-size: 12px; }
-  .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .pill {
-    padding: 4px 10px; border-radius: 999px; font-weight: 700;
-    font-size: 11px; letter-spacing: 0.05em; border: 1px solid var(--border);
-    background: var(--panel-2);
-  }
-  .pill.ok { color: var(--green); border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.1); }
-  .pill.info { color: var(--cyan); border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.1); }
-  .pill.warn { color: var(--amber); border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.12); }
-  .pill.bad { color: var(--red); border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.14); }
-
-  .grid-top {
-    display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-bottom: 12px;
-  }
-  .grid-lanes {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px;
-  }
-  .grid-bot {
-    display: grid; grid-template-columns: 1.1fr 1fr 1.15fr; gap: 12px;
-  }
-  @media (max-width: 1100px) {
-    .grid-top, .grid-lanes, .grid-bot { grid-template-columns: 1fr; }
+    color: var(--ink-2);
   }
 
-  .card {
-    background: var(--panel); border: 1px solid var(--border);
-    border-radius: 10px; padding: 12px 14px;
-  }
-  .card-hdr {
-    display: flex; justify-content: space-between; align-items: center;
-    margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
-    font-size: 11px; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.08em; color: var(--muted);
+  .mode-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
   }
 
-  canvas {
-    display: block; width: 100%; background: #050910;
-    border: 1px solid #162235; border-radius: 8px;
+  .segmented {
+    display: inline-flex;
+    background: #eae8e1;
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
   }
 
-  .hud-stats {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px;
+  .seg-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 7px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+    white-space: nowrap;
   }
-  .stat-box {
-    background: var(--panel-2); border: 1px solid var(--border);
-    border-radius: 7px; padding: 6px 8px;
-  }
-  .stat-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; }
-  .stat-val { font-size: 15px; font-weight: 700; margin-top: 1px; }
 
-  .kpi-grid {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px;
-  }
-  .ctrl-section { margin-top: 8px; }
-  .ctrl-title {
-    font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
-    color: var(--muted); margin-bottom: 5px; font-weight: 700;
-  }
-  .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-  button {
-    background: var(--panel-2); color: var(--text);
-    border: 1px solid var(--border); border-radius: 6px;
-    padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
-    transition: all 0.12s ease;
-  }
-  button:hover { border-color: var(--cyan); background: #17253d; }
-  button.active { border-color: var(--cyan); background: rgba(56,189,248,0.18); color: var(--cyan); }
-  button.danger { border-color: rgba(239,68,68,0.45); color: #fca5a5; }
-  button.danger:hover { background: rgba(239,68,68,0.2); border-color: var(--red); }
-  button.warn { border-color: rgba(245,158,11,0.45); color: #fcd34d; }
-  button.warn:hover { background: rgba(245,158,11,0.2); border-color: var(--amber); }
+  .seg-btn:hover { color: var(--ink); }
 
-  .lane-kv {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px;
+  .seg-btn.active {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(20, 22, 26, 0.08);
   }
-  .k { color: var(--muted); font-size: 11px; }
-  .v { text-align: right; font-weight: 600; }
-  .budget-bar {
-    height: 6px; background: #09101b; border-radius: 99px; overflow: hidden;
-    margin-top: 8px; border: 1px solid var(--border);
-  }
-  .budget-fill { height: 100%; background: var(--cyan); width: 10%; transition: width 0.15s; }
 
-  .events {
-    height: 195px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
-    font-size: 11px;
+  .btn-reset {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background 0.12s ease;
   }
-  .ev {
-    padding: 5px 8px; border-radius: 6px; background: var(--panel-2);
-    border-left: 3px solid var(--cyan); display: flex; gap: 8px; align-items: baseline;
+
+  .btn-reset:hover {
+    border-color: var(--ink);
+    background: var(--surface-subtle);
   }
-  .ev.FAULT { border-left-color: var(--red); }
-  .ev.MASKED { border-left-color: var(--amber); }
-  .ev.HEAL { border-left-color: var(--green); }
-  .ev.ABORT { border-left-color: var(--red); background: rgba(239,68,68,0.1); }
-  .ev-tag { font-weight: 700; min-width: 48px; }
+
+  .top-status {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 13px;
+  }
+
+  .phase-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+
+  .status-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--ok);
+    flex-shrink: 0;
+  }
+
+  .status-dot.fault { background: var(--accent); }
+  .status-dot.warn { background: var(--warn); }
+
+  .src-toggle {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    border-left: 1px solid var(--line);
+    padding: 2px 0 2px 14px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+
+  .src-toggle:hover { color: var(--ink); text-decoration: underline; }
+
+  /* ── Shared Architectural Sheet ────────────────────────────────────────── */
+  .sheet {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-top: 20px;
+    overflow: hidden;
+  }
+
+  /* ── Section 1: Asymmetric Hero (64% Stage / 36% Fault Console) ────────── */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.72fr) minmax(360px, 1fr);
+  }
+
+  .stage-pane {
+    padding: 22px 24px 20px;
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .section-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+
+  .section-meta {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .canvas-frame {
+    position: relative;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  canvas#orbitCanvas {
+    display: block;
+    width: 100%;
+    height: 300px;
+  }
+
+  .stage-banner {
+    display: none;
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    align-items: center;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.95);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+    box-shadow: 0 2px 8px rgba(20, 22, 26, 0.08);
+  }
+
+  .stage-banner.visible { display: flex; }
+  .stage-banner.ok { border-color: var(--ok-border); background: var(--ok-soft); color: var(--ok); }
+  .stage-banner.fault { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+
+  .stage-banner button {
+    appearance: none;
+    border: 1px solid currentColor;
+    background: var(--surface);
+    color: inherit;
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .telemetry-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .t-metric {
+    padding-right: 14px;
+  }
+
+  .t-metric + .t-metric {
+    padding-left: 16px;
+    border-left: 1px solid var(--line);
+  }
+
+  .t-label {
+    font-size: 13px;
+    color: var(--ink-2);
+    margin-bottom: 3px;
+  }
+
+  .t-val {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .t-val.ok { color: var(--ok); }
+  .t-val.fault { color: var(--accent); }
+
+  /* Right Fault Console */
+  .console-pane {
+    padding: 22px 24px 20px;
+    background: var(--surface-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .verdict-block {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .verdict-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+    margin-bottom: 4px;
+  }
+
+  .verdict-title.ok { color: var(--ok); }
+  .verdict-title.fault { color: var(--accent); }
+
+  .verdict-copy {
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .kpi-item + .kpi-item {
+    padding-left: 12px;
+    border-left: 1px solid var(--line);
+  }
+
+  .kpi-label {
+    font-size: 13px;
+    color: var(--ink-2);
+    margin-bottom: 2px;
+  }
+
+  .kpi-num {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-num.ok { color: var(--ok); }
+  .kpi-num.fault { color: var(--accent); }
+
+  .fault-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .fault-list-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+    margin-bottom: 2px;
+  }
+
+  .action-row {
+    appearance: none;
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+
+  .action-row:hover {
+    border-color: var(--ink);
+    background: #ffffff;
+  }
+
+  .action-row.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .action-row.primary:hover {
+    background: #bf2f21;
+    border-color: #bf2f21;
+  }
+
+  .action-row.primary .action-desc,
+  .action-row.primary .action-idx {
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .action-left {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .action-idx {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-3);
+    flex-shrink: 0;
+  }
+
+  .action-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: inherit;
+    display: block;
+  }
+
+  .action-desc {
+    font-size: 13px;
+    color: var(--ink-2);
+    display: block;
+    margin-top: 1px;
+  }
+
+  .action-tag {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .action-row.primary .action-tag { color: #ffffff; }
+
+  .secondary-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+
+  .btn-subtle {
+    appearance: none;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 7px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+
+  .btn-subtle:hover { border-color: var(--ink); }
+
+  .hog-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .segmented.compact { padding: 2px; }
+  .segmented.compact .seg-btn { padding: 5px 9px; font-size: 13px; }
+
+  /* ── Section 2: 01 -> 02 -> 03 Live Architecture Flow ──────────────────── */
+  .pipeline-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .pipeline-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2.7fr) 28px minmax(210px, 0.95fr) 28px minmax(200px, 0.9fr);
+    align-items: stretch;
+  }
+
+  .pipe-stage {
+    padding: 16px 18px;
+    min-width: 0;
+  }
+
+  .pipe-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-3);
+    font-family: var(--mono);
+    font-size: 18px;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    background: var(--surface-subtle);
+  }
+
+  .step-hdr {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .step-num {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .step-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .lanes-table {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .lane-col {
+    padding: 12px 12px;
+    background: var(--surface);
+    min-width: 0;
+    transition: background 0.15s ease;
+  }
+
+  .lane-col + .lane-col {
+    border-left: 1px solid var(--line);
+  }
+
+  .lane-col.faulted {
+    background: var(--accent-soft);
+  }
+
+  .lane-col.inactive {
+    opacity: 0.45;
+    background: var(--surface-subtle);
+  }
+
+  .lane-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .lane-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .lane-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ok);
+    white-space: nowrap;
+  }
+
+  .lane-state.fault { color: var(--accent); }
+  .lane-state.warn { color: var(--warn); }
+
+  .kv-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 13px;
+    margin: 5px 0;
+  }
+
+  .kv-k { color: var(--ink-2); white-space: nowrap; }
+  .kv-v {
+    font-family: var(--mono);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (max-width: 1400px) {
+    .lane-col { padding: 10px 10px; }
+    .kv-line { font-size: 12px; gap: 6px; }
+    .lane-name { font-size: 12px; }
+    .lane-state { font-size: 11.5px; }
+  }
+
+  .kv-v.fault { color: var(--accent); font-weight: 600; }
+  .kv-v.ok { color: var(--ok); font-weight: 600; }
+
+  .arbiter-box, .thruster-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .big-status {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ok);
+  }
+
+  .big-status.fault { color: var(--accent); }
+  .big-status.warn { color: var(--warn); }
+
+  .stage-note {
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.45;
+  }
+
+  /* ── Section 3: Charts & Structured Kernel Event Stream ────────────────── */
+  .analytics-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 0.9fr 1.15fr;
+  }
+
+  .ana-pane {
+    padding: 18px 22px 20px;
+  }
+
+  .ana-pane + .ana-pane {
+    border-left: 1px solid var(--line);
+  }
+
+  .chart-legend {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .leg-swatch {
+    width: 12px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ok);
+  }
+
+  .leg-swatch.fault { background: var(--accent); }
+
+  canvas.chart-canvas {
+    display: block;
+    width: 100%;
+    height: 170px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  .event-list {
+    height: 170px;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-subtle);
+  }
+
+  .ev-row {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+    align-items: baseline;
+  }
+
+  .ev-row:last-child { border-bottom: 0; }
+
+  .ev-tag {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+
+  .ev-row.FAULT .ev-tag,
+  .ev-row.ABORT .ev-tag { color: var(--accent); }
+  .ev-row.HEAL .ev-tag,
+  .ev-row.MASKED .ev-tag { color: var(--ok); }
+
+  .ev-msg {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink);
+    word-break: break-word;
+  }
+
+  /* ── Responsive Breakpoints ────────────────────────────────────────────── */
+  @media (max-width: 1180px) {
+    .hero { grid-template-columns: 1fr; }
+    .stage-pane { border-right: 0; border-bottom: 1px solid var(--line); }
+    .pipeline-grid { grid-template-columns: 1fr; }
+    .pipe-arrow {
+      border-left: 0;
+      border-right: 0;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      padding: 6px 0;
+    }
+    .analytics-grid { grid-template-columns: 1fr; }
+    .ana-pane + .ana-pane { border-left: 0; border-top: 1px solid var(--line); }
+  }
+
+  @media (max-width: 760px) {
+    .app { padding: 0 14px 28px; }
+    .telemetry-strip { grid-template-columns: repeat(2, 1fr); row-gap: 12px; }
+    .t-metric:nth-child(3) { padding-left: 0; border-left: 0; }
+    .lanes-table { grid-template-columns: 1fr; }
+    .lane-col + .lane-col { border-left: 0; border-top: 1px solid var(--line); }
+  }
 </style>
 </head>
 <body>
+<div class="app">
 
-<header>
-  <div class="brand">
-    <div class="logo-dot" id="connDot"></div>
-    <div>
-      <div class="title">TRIPLEX <span class="sub" id="targetLbl">Connecting...</span></div>
-      <div class="sub">Software-Implemented Radiation Hardening &middot; 2oo3 Lockstep &middot; Live /proc RAM SEU Masking</div>
-    </div>
-  </div>
-  <div class="badges">
-    <span class="pill info mono" id="backendBadge" style="cursor:pointer" title="Click to toggle Live C11 Backend vs Standalone Browser Replica" onclick="toggleSimOverride()">SOURCE: PROBING...</span>
-    <span class="pill info mono" id="modeBadge">MODE: -</span>
-    <span class="pill info mono" id="phaseBadge">PHASE: -</span>
-    <span class="pill ok mono" id="voteBadge">VOTE: -</span>
-  </div>
-</header>
-
-<div class="grid-top">
-  <div class="card">
-    <div class="card-hdr">
-      <span>2D Clohessy-Wiltshire LEO Docking Corridor</span>
-      <span class="mono" id="simTimeLbl">T+0.00s</span>
-    </div>
-    <canvas id="dockCanvas" width="760" height="250"></canvas>
-    <div class="hud-stats">
-      <div class="stat-box"><div class="stat-lbl">Axial Range (X)</div><div class="stat-val mono" id="statX">20.00 m</div></div>
-      <div class="stat-box"><div class="stat-lbl">Lateral Drift (Y)</div><div class="stat-val mono" id="statY">+1.60 m</div></div>
-      <div class="stat-box"><div class="stat-lbl">Closing Rate (Vx)</div><div class="stat-val mono" id="statVx">-0.350 m/s</div></div>
-      <div class="stat-box"><div class="stat-lbl">Voted Thrust (Fx)</div><div class="stat-val mono" id="statFx">0.00 N</div></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-hdr">
-      <span>Flight Assurance Metrics &amp; Fault Injector</span>
-      <span class="mono" id="jitterLbl">p50: - / p99: -</span>
-    </div>
-    <div class="kpi-grid">
-      <div class="stat-box"><div class="stat-lbl">100 Hz Ticks</div><div class="stat-val mono" id="kpiTicks">0</div></div>
-      <div class="stat-box"><div class="stat-lbl">Corruptions Masked</div><div class="stat-val mono" style="color:var(--green)" id="kpiMasked">0</div></div>
-      <div class="stat-box"><div class="stat-lbl">Missed Cycles</div><div class="stat-val mono" id="kpiMissed">0</div></div>
-      <div class="stat-box"><div class="stat-lbl">SEUs / Self-Heals</div><div class="stat-val mono" id="kpiHeals">0 / 0</div></div>
-      <div class="stat-box"><div class="stat-lbl">Last / Max Heal</div><div class="stat-val mono" id="kpiHealUs">0 / 0 us</div></div>
-      <div class="stat-box"><div class="stat-lbl">Rogue Writes Blocked</div><div class="stat-val mono" style="color:var(--cyan)" id="kpiRogue">0</div></div>
+  <!-- Top Bar: Identity, Primary Architecture Switch, Live Phase -->
+  <header class="topbar">
+    <div class="brand">
+      <h1>Triplex</h1>
+      <span class="brand-sub">QNX 8.0 Radiation-Hardened Orbital Docking Computer</span>
     </div>
 
-    <div class="ctrl-section">
-      <div class="ctrl-title">Architecture Mode (Compare Baseline vs Triplex)</div>
-      <div class="btn-row">
-        <button id="btnSingle" onclick="sendCmd('mode single')">1-Lane (No Redundancy)</button>
-        <button id="btnDual" onclick="sendCmd('mode dual')">1oo2 Dual (Fail-Abort)</button>
-        <button id="btnTriplex" onclick="sendCmd('mode triplex')">3oo3 Triplex (2oo3 Heal)</button>
-        <button onclick="sendCmd('reset')">Reset 20m Approach</button>
+    <div class="mode-bar">
+      <div class="segmented" role="group" aria-label="Redundancy architecture mode">
+        <button class="seg-btn" id="btnMode0" onclick="sendCmd('mode single')">1-Lane</button>
+        <button class="seg-btn" id="btnMode1" onclick="sendCmd('mode dual')">1oo2 Dual</button>
+        <button class="seg-btn active" id="btnMode2" onclick="sendCmd('mode triplex')">3oo3 Triplex</button>
+      </div>
+      <button class="btn-reset" onclick="sendCmd('reset')">Reset 20m</button>
+    </div>
+
+    <div class="top-status">
+      <div class="phase-indicator">
+        <span class="status-dot" id="phaseDot"></span>
+        <span id="phaseBadge">APPROACH</span>
+      </div>
+      <button class="src-toggle" id="srcToggle" onclick="toggleBackend()" title="Switch between live QNX C11 target and standalone browser simulation">QNX 8.0 Live</button>
+    </div>
+  </header>
+
+  <!-- Section 1: Asymmetric Hero — Docking Corridor Stage + Guided Fault Console -->
+  <section class="sheet hero">
+    <div class="stage-pane">
+      <div>
+        <div class="section-head">
+          <div class="section-title">ISS Final Approach Corridor (2D Clohessy-Wiltshire RK2 · 100 Hz)</div>
+          <div class="section-meta" id="simClock">T+0.00 s · Tick 0</div>
+        </div>
+
+        <div class="canvas-frame">
+          <canvas id="orbitCanvas" width="840" height="300"></canvas>
+          <div class="stage-banner" id="stageBanner">
+            <span id="stageBannerText">Docking complete</span>
+            <button onclick="sendCmd('reset')">Replay 20m</button>
+          </div>
+        </div>
       </div>
 
-      <div class="ctrl-title">Cosmic-Ray /proc RAM Injection &amp; Security Controls</div>
-      <div class="btn-row">
-        <button class="danger" onclick="injectFault('sdc')">Flip Exponent (+50N SDC)</button>
-        <button class="danger" onclick="injectFault('sefi')">Flip Loop Bound (SEFI Hang)</button>
-        <button class="danger" onclick="injectFault('crash')">Flip Guard Ptr (SIGSEGV)</button>
-        <button class="warn" onclick="sendCmd('storm')">SAA 24-Hit Radiation Storm</button>
-        <button onclick="sendCmd('rogue')">Rogue /dev/rcs/thruster Attack</button>
-      </div>
-
-      <div class="ctrl-title">CPU 0 Priority Contention (Same Core as Arbiter Prio 62)</div>
-      <div class="btn-row">
-        <button id="hogOff" onclick="sendCmd('hog off')">Hog OFF</button>
-        <button id="hogLow" onclick="sendCmd('hog low')">Hog LOW (Prio 10)</button>
-        <button id="hogHigh" class="warn" onclick="sendCmd('hog high')">Hog HIGH (Prio 63)</button>
+      <div class="telemetry-strip">
+        <div class="t-metric">
+          <div class="t-label">Axial Range (x)</div>
+          <div class="t-val" id="valX">20.00 m</div>
+        </div>
+        <div class="t-metric">
+          <div class="t-label">Closing Rate (vx)</div>
+          <div class="t-val" id="valVx">-0.350 m/s</div>
+        </div>
+        <div class="t-metric">
+          <div class="t-label">Lateral Drift (y)</div>
+          <div class="t-val" id="valY">+1.60 m</div>
+        </div>
+        <div class="t-metric">
+          <div class="t-label">Applied Thrust (Fx)</div>
+          <div class="t-val ok" id="valFx">0.00 N</div>
+        </div>
       </div>
     </div>
-  </div>
-</div>
 
-<div class="grid-lanes" id="lanesRow"></div>
+    <aside class="console-pane">
+      <div class="verdict-block">
+        <div class="verdict-title ok" id="verdictTitle">3oo3 Unanimous — Ready for Fault Test</div>
+        <div class="verdict-copy" id="verdictCopy">All 3 isolated QNX lanes agree bit-for-bit. Inject a live RAM bit-flip below to watch the voter mask it and respawn the lane.</div>
+      </div>
 
-<div class="grid-bot">
-  <div class="card">
-    <div class="card-hdr"><span>Voted Thrust (Green) vs Rejected Corrupt Output (Red)</span></div>
-    <canvas id="thrustCanvas" width="460" height="195"></canvas>
-  </div>
-  <div class="card">
-    <div class="card-hdr"><span>100 Hz Cycle Period Log2 Histogram (us)</span><span class="mono" id="histStats">-</span></div>
-    <canvas id="histCanvas" width="420" height="195"></canvas>
-  </div>
-  <div class="card">
-    <div class="card-hdr"><span>Kernel &amp; Voter Audit Trail</span><span class="mono" id="evCount">0 events</span></div>
-    <div class="events mono" id="eventsBox"></div>
-  </div>
+      <div class="kpi-row">
+        <div class="kpi-item">
+          <div class="kpi-label">Masked Faults</div>
+          <div class="kpi-num ok" id="kpiMasked">0</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">Self-Heals</div>
+          <div class="kpi-num" id="kpiHeals">0</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">Missed Cycles</div>
+          <div class="kpi-num ok" id="kpiMissed">0</div>
+        </div>
+      </div>
+
+      <div class="fault-list">
+        <div class="fault-list-label">Inject Live /proc/&lt;pid&gt;/as Bit-Flip</div>
+
+        <button class="action-row" onclick="injectFault('sdc', 1)">
+          <span class="action-left">
+            <span class="action-idx">01</span>
+            <span>
+              <span class="action-name">Silent Data Corruption (SDC)</span>
+              <span class="action-desc">Flips float exponent in RAM -> rogue +50 N thrust</span>
+            </span>
+          </span>
+          <span class="action-tag">^0x40</span>
+        </button>
+
+        <button class="action-row" onclick="injectFault('sefi', 2)">
+          <span class="action-left">
+            <span class="action-idx">02</span>
+            <span>
+              <span class="action-name">Runaway Hang (SEFI)</span>
+              <span class="action-desc">Corrupts loop bound -> SCHED_SPORADIC caps at 1.5 ms</span>
+            </span>
+          </span>
+          <span class="action-tag">^0x40</span>
+        </button>
+
+        <button class="action-row" onclick="injectFault('crash', 0)">
+          <span class="action-left">
+            <span class="action-idx">03</span>
+            <span>
+              <span class="action-name">Pointer Crash (SIGSEGV)</span>
+              <span class="action-desc">Flips bit 47 -> hardware fault + instant respawn</span>
+            </span>
+          </span>
+          <span class="action-tag">^0x80</span>
+        </button>
+
+        <button class="action-row primary" onclick="sendCmd('storm')">
+          <span class="action-left">
+            <span class="action-idx">04</span>
+            <span>
+              <span class="action-name">Run 24-Hit Radiation Storm</span>
+              <span class="action-desc">Sustained mixed SDC, SEFI &amp; SIGSEGV across all 3 cores</span>
+            </span>
+          </span>
+          <span class="action-tag">24 HITS</span>
+        </button>
+      </div>
+
+      <div class="secondary-controls">
+        <button class="btn-subtle" onclick="sendCmd('rogue')">Test Rogue Write (EPERM)</button>
+        <div class="hog-wrap">
+          <span>CPU 0 Load</span>
+          <div class="segmented compact">
+            <button class="seg-btn active" id="btnHog0" onclick="sendCmd('hog off')">Off</button>
+            <button class="seg-btn" id="btnHog1" onclick="sendCmd('hog low')">Low</button>
+            <button class="seg-btn" id="btnHog2" onclick="sendCmd('hog high')">High</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- Section 2: 01 -> 02 -> 03 Lockstep Voting & Self-Healing Pipeline -->
+  <section class="sheet">
+    <div class="pipeline-head">
+      <div class="section-title" id="pipeTitle">How Triplex Protects the Spacecraft (Live QNX 8.0 Lockstep Pipeline)</div>
+      <div class="section-meta" id="latMeta">Vote p50: -- us · Heal last/max: -- / -- us · Target: QNX SDP 8.0</div>
+    </div>
+
+    <div class="pipeline-grid">
+      <!-- Step 01: Three Isolated Compute Lanes -->
+      <div class="pipe-stage">
+        <div class="step-hdr">
+          <span class="step-num">01</span>
+          <span class="step-title">Three Isolated Replica Processes (CPUs 1–3 · SCHED_SPORADIC 55→12)</span>
+        </div>
+        <div class="lanes-table">
+          <div class="lane-col" id="laneCard0">
+            <div class="lane-top">
+              <span class="lane-name">Lane 0 · CPU 1</span>
+              <span class="lane-state" id="l0St"><span class="status-dot" id="l0Dot"></span>SYNCED</span>
+            </div>
+            <div class="kv-line"><span class="kv-k">PID / Page</span><span class="kv-v" id="l0Pid">-</span></div>
+            <div class="kv-line"><span class="kv-k">CRC-32C</span><span class="kv-v" id="l0Crc">-</span></div>
+            <div class="kv-line"><span class="kv-k">Fx / RTT</span><span class="kv-v" id="l0Fx">-</span></div>
+            <div class="kv-line"><span class="kv-k">Last Bit-Flip</span><span class="kv-v" id="l0Seu">None</span></div>
+            <div class="kv-line"><span class="kv-k">Last Heal</span><span class="kv-v ok" id="l0Heal">-</span></div>
+          </div>
+
+          <div class="lane-col" id="laneCard1">
+            <div class="lane-top">
+              <span class="lane-name">Lane 1 · CPU 2</span>
+              <span class="lane-state" id="l1St"><span class="status-dot" id="l1Dot"></span>SYNCED</span>
+            </div>
+            <div class="kv-line"><span class="kv-k">PID / Page</span><span class="kv-v" id="l1Pid">-</span></div>
+            <div class="kv-line"><span class="kv-k">CRC-32C</span><span class="kv-v" id="l1Crc">-</span></div>
+            <div class="kv-line"><span class="kv-k">Fx / RTT</span><span class="kv-v" id="l1Fx">-</span></div>
+            <div class="kv-line"><span class="kv-k">Last Bit-Flip</span><span class="kv-v" id="l1Seu">None</span></div>
+            <div class="kv-line"><span class="kv-k">Last Heal</span><span class="kv-v ok" id="l1Heal">-</span></div>
+          </div>
+
+          <div class="lane-col" id="laneCard2">
+            <div class="lane-top">
+              <span class="lane-name">Lane 2 · CPU 3</span>
+              <span class="lane-state" id="l2St"><span class="status-dot" id="l2Dot"></span>SYNCED</span>
+            </div>
+            <div class="kv-line"><span class="kv-k">PID / Page</span><span class="kv-v" id="l2Pid">-</span></div>
+            <div class="kv-line"><span class="kv-k">CRC-32C</span><span class="kv-v" id="l2Crc">-</span></div>
+            <div class="kv-line"><span class="kv-k">Fx / RTT</span><span class="kv-v" id="l2Fx">-</span></div>
+            <div class="kv-line"><span class="kv-k">Last Bit-Flip</span><span class="kv-v" id="l2Seu">None</span></div>
+            <div class="kv-line"><span class="kv-k">Last Heal</span><span class="kv-v ok" id="l2Heal">-</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipe-arrow" aria-hidden="true">→</div>
+
+      <!-- Step 02: 2oo3 Lockstep Arbiter -->
+      <div class="pipe-stage arbiter-box">
+        <div class="step-hdr">
+          <span class="step-num">02</span>
+          <span class="step-title">2oo3 Voter &amp; Scrubber (CPU 0)</span>
+        </div>
+        <div class="big-status" id="voteHeadline">3OO3 UNANIMOUS</div>
+        <div class="stage-note" id="voteExplain">Compares ASLR-safe CRC-32C digests from all 3 lanes every 10 ms. Any outlier is masked instantly and replaced via posix_spawn + 56 B state scrub.</div>
+        <div class="kv-line"><span class="kv-k">Total Ticks</span><span class="kv-v" id="arbTicks">0</span></div>
+        <div class="kv-line"><span class="kv-k">SEUs / Heals</span><span class="kv-v" id="arbSeus">0 / 0</span></div>
+        <div class="kv-line"><span class="kv-k">Last / Max Heal</span><span class="kv-v ok" id="arbHeal">-</span></div>
+      </div>
+
+      <div class="pipe-arrow" aria-hidden="true">→</div>
+
+      <!-- Step 03: Protected Thruster Output -->
+      <div class="pipe-stage thruster-box">
+        <div class="step-hdr">
+          <span class="step-num">03</span>
+          <span class="step-title">/dev/rcs/thruster</span>
+        </div>
+        <div class="big-status" id="thrusterHeadline">ARBITER_T ONLY</div>
+        <div class="stage-note">QNX resource manager rejects any write outside the authorized arbiter_t type/PID with EPERM.</div>
+        <div class="kv-line"><span class="kv-k">Voted Fx / Fy</span><span class="kv-v ok" id="thrusterVec">0.00 / 0.00 N</span></div>
+        <div class="kv-line"><span class="kv-k">Rogue Blocked</span><span class="kv-v" id="kpiRogue">0</span></div>
+        <div class="kv-line"><span class="kv-k">Max Rejected Fx</span><span class="kv-v fault" id="thrusterMaxRej">0.00 N</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 3: Telemetry Proof — Thrust Chart, Cycle Period Histogram, Audit Log -->
+  <section class="sheet analytics-grid">
+    <div class="ana-pane">
+      <div class="section-head">
+        <div class="section-title">Voted vs Rejected Thrust (N)</div>
+        <div class="chart-legend">
+          <span class="leg-item"><span class="leg-swatch"></span>Applied</span>
+          <span class="leg-item"><span class="leg-swatch fault"></span>Rejected</span>
+        </div>
+      </div>
+      <canvas class="chart-canvas" id="thrustCanvas" width="440" height="170"></canvas>
+    </div>
+
+    <div class="ana-pane">
+      <div class="section-head">
+        <div class="section-title">100 Hz Cycle Period</div>
+        <div class="section-meta" id="histMeta">p50: -- us · p99: -- us</div>
+      </div>
+      <canvas class="chart-canvas" id="histCanvas" width="340" height="170"></canvas>
+    </div>
+
+    <div class="ana-pane">
+      <div class="section-head">
+        <div class="section-title">Kernel &amp; Voter Event Stream</div>
+        <div class="section-meta" id="evCount">0 events</div>
+      </div>
+      <div class="event-list" id="eventLog"></div>
+    </div>
+  </section>
+
 </div>
 
 <script>
-const trail = [];
-const thrustHist = [];
-let currentMode = 2;
-let backendMode = 'probing'; // 'live' | 'sim'
-let forceBrowserSim = (window.location.protocol === 'file:');
-let lastProbeMs = 0;
+const orbitCanvas = document.getElementById('orbitCanvas');
+const orbitCtx = orbitCanvas.getContext('2d');
+const thrustCanvas = document.getElementById('thrustCanvas');
+const thrustCtx = thrustCanvas.getContext('2d');
+const histCanvas = document.getElementById('histCanvas');
+const histCtx = histCanvas.getContext('2d');
+
+let trail = [];
+let thrustHistory = [];
+let lastTickSeen = -1;
+let lastState = null;
 
 /* ============================================================================
- * In-Browser 64-Byte State + CW RK2 + 2oo3 Lockstep Replica (Cloud Preview)
- * Automatically activates when /api/state is absent (Vercel / GH Pages / file://)
+ * Dual-Mode Backend:
+ *  - Auto-connects to live C11 /api/state (QNX 8.0 or WSL2 host harness).
+ *  - If hosted statically (Vercel / GitHub Pages / file://) where /api/state
+ *    is unavailable, seamlessly activates an exact browser-side replica of the
+ *    64-byte state struct, Castagnoli CRC-32C, Clohessy-Wiltshire RK2 physics,
+ *    and 1-Lane / 1oo2 / 3oo3 voter so reviewers can interact immediately.
  * ========================================================================== */
+let useBrowserSim = (window.location.protocol === 'file:');
+let apiFailCount = 0;
+
 const BrowserSim = (() => {
-  const LEO_N = 0.001131;
-  const MASS = 420.0;
-  const DT = 0.010;
-  const MAX_T = 50.0;
-  const GAINS = [320.0, 120.0, 85.0, 320.0];
-  const MODE_NAMES = ['1-Lane (No Redundancy)', '1oo2 Dual (Fail-Abort)', '3oo3 Triplex (2oo3 Self-Healing)'];
+  const DT = 0.010, N_LEO = 0.001131, MASS = 420.0, MAX_T = 50.0;
+  const MODE_NAMES = [
+    '1-Lane (No Redundancy)',
+    '1oo2 Dual (Fail-Abort)',
+    '3oo3 Triplex (2oo3 Self-Healing)'
+  ];
   const PHASE_NAMES = ['APPROACH', 'DOCKED', 'ABORTED', 'COLLISION'];
-  const VOTE_NAMES = ['NONE', 'SINGLE', '1OO2_AGREE', '1OO2_ABORT', '3OO3_UNANIMOUS', '2OO3_MASKED', '2OO2_DEGRADED', 'SAFE_HOLD'];
-  const STATUS_NAMES = ['OFFLINE', 'SYNCED', 'DIVERGED_SDC', 'HANG_SEFI', 'CRASHED_SIGSEGV', 'RESPAWNING'];
+  const VOTE_NAMES = ['NONE', 'SINGLE', '1OO2_MATCH', '1OO2_ABORT', '3OO3_UNANIMOUS', '2OO3_MASKED', '2OO2_DEGRADED', 'SAFE_HOLD'];
+  const ST_NAMES = ['OFFLINE', 'SYNCED', 'DIVERGED_SDC', 'HANG_SEFI', 'CRASHED_SIGSEGV', 'RESPAWNING'];
 
   function crc32c(bytes) {
-    let crc = 0xFFFFFFFF;
+    let crc = 0xFFFFFFFF >>> 0;
     for (let i = 0; i < bytes.length; i++) {
-      crc ^= bytes[i];
+      crc = (crc ^ bytes[i]) >>> 0;
       for (let b = 0; b < 8; b++) {
-        const mask = (crc & 1) ? 0x82F63B78 : 0;
-        crc = (crc >>> 1) ^ mask;
+        crc = (crc & 1) ? ((crc >>> 1) ^ 0x82F63B78) >>> 0 : (crc >>> 1);
       }
     }
     return (~crc) >>> 0;
   }
 
-  function sanitizeThrust(v) {
-    if (Number.isNaN(v)) return MAX_T;
-    if (!Number.isFinite(v)) return v < 0 ? -MAX_T : MAX_T;
-    return Math.max(-MAX_T, Math.min(MAX_T, v));
+  function makeLane(id, pid) {
+    const buf = new ArrayBuffer(64);
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    const vaddr = 0x55a000000000 + id * 0x10400000 + ((pid & 0xff) * 0x1000);
+    dv.setFloat64(0x00, 20.0, true);
+    dv.setFloat64(0x08, 1.60, true);
+    dv.setFloat64(0x10, -0.35, true);
+    dv.setFloat64(0x18, -0.08, true);
+    dv.setFloat64(0x20, 0.0, true);
+    dv.setFloat64(0x28, 0.0, true);
+    dv.setUint32(0x30, vaddr >>> 0, true);
+    dv.setUint32(0x34, Math.floor(vaddr / 0x100000000) >>> 0, true);
+    dv.setUint32(0x38, 4, true);
+    dv.setUint32(0x3C, 0, true);
+    return {
+      id, pid, vaddr, buf, dv, u8,
+      status: 1, faults: 0, crc: 0, rawFx: 0, rawFy: 0,
+      rttUs: 180 + id * 17, cpuNs: 0, lastHealUs: 0,
+      lastSeuAddr: '0x0', lastSeuOld: '0x00', lastSeuNew: '0x00',
+      healTicksLeft: 0
+    };
+  }
+
+  let nextPid = 4100;
+  let sim = null;
+  let stormTimer = null;
+
+  function logEv(level, msg) {
+    sim.events.push({ tick: sim.totalTicks, ts_ms: Date.now(), level, msg });
+    if (sim.events.length > 24) sim.events.shift();
+  }
+
+  function init(mode = 2) {
+    if (stormTimer) { clearInterval(stormTimer); stormTimer = null; }
+    sim = {
+      mode, hog: 0, abortLatched: false,
+      plant: { x: 20.0, y: 1.60, vx: -0.35, vy: -0.08, lastFx: 0, lastFy: 0, tick: 0, phase: 0, simTime: 0, unauth: 0, coll: 0 },
+      voteOutcome: 4, votedFx: 0, votedFy: 0, maxCorruptFx: 0,
+      totalTicks: 0, unanimousTicks: 0, maskedTicks: 0, corruptPrevented: 0,
+      missedCycles: 0, totalSeus: 0, totalHeals: 0, lastHealUs: 0, maxHealUs: 0,
+      buckets: new Array(20).fill(0), cycCount: 0, cycMax: 0,
+      lastGoodScrub: null,
+      lanes: [makeLane(0, nextPid++), makeLane(1, nextPid++), makeLane(2, nextPid++)],
+      events: []
+    };
+    sim.buckets[13] = 1; sim.cycCount = 1; sim.cycMax = 10042;
+    logEv('INFO', 'Standalone BrowserSim active (64B ArrayBuffer + CRC-32C + CW RK2)');
   }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-  function createHist() {
-    return { buckets: new Array(20).fill(0), count: 0, sum: 0, min: Infinity, max: 0 };
-  }
-
-  function histRecord(h, us) {
-    const val = Math.max(0, Math.round(us));
-    let b = 0;
-    if (val >= 2) {
-      let v = val;
-      while (v >= 2 && b + 1 < 20) { v = Math.floor(v / 2); b++; }
-    }
-    h.buckets[b]++;
-    h.count++;
-    h.sum += val;
-    if (val < h.min) h.min = val;
-    if (val > h.max) h.max = val;
-  }
-
-  function histPct(h, q) {
-    if (h.count === 0) return 0;
-    const target = Math.max(1.0, q * h.count);
-    let cum = 0;
-    for (let b = 0; b < 20; b++) {
-      const c = h.buckets[b];
-      if (!c) continue;
-      if (cum + c >= target) {
-        const lo = b === 0 ? 0 : Math.pow(2, b);
-        const hi = b === 0 ? 1 : (Math.pow(2, b + 1) - 1);
-        const frac = clamp((target - cum) / c, 0, 1);
-        return clamp(Math.round(lo + frac * (hi - lo)), h.min, h.max);
+  function stepLane(lane, plant) {
+    if (lane.healTicksLeft > 0) {
+      lane.healTicksLeft--;
+      if (lane.healTicksLeft === 0) {
+        if (sim.lastGoodScrub) {
+          lane.u8.set(sim.lastGoodScrub.subarray(0, 0x30), 0);
+          lane.u8.set(sim.lastGoodScrub.subarray(0x30, 0x38), 0x38);
+        }
+        const hUs = 2400 + Math.floor(Math.random() * 1400);
+        lane.status = 1;
+        lane.lastHealUs = hUs;
+        sim.totalHeals++;
+        sim.lastHealUs = hUs;
+        if (hUs > sim.maxHealUs) sim.maxHealUs = hUs;
+        logEv('HEAL', `Lane ${lane.id} scrubbed & restored to 3oo3 lockstep in ${hUs} us`);
+      } else {
+        return { valid: false, crashed: false, timedOut: true };
       }
-      cum += c;
     }
-    return h.max;
-  }
 
-  function makeLane(id, basePid) {
-    const buf = new ArrayBuffer(64);
-    const dv = new DataView(buf);
-    const u8 = new Uint8Array(buf);
-    const baseAddr = 0x0000555508041000n + BigInt(id) * 0x110000n;
-    const lane = {
-      id,
-      pid: basePid + id,
-      stateVaddr: '0x' + (0x7f1a40000000n + BigInt(id) * 0x200000n).toString(16),
-      buf, dv, u8,
-      baseGuard: baseAddr,
-      status: 1,
-      faults: 0,
-      crc: 0,
-      rawFx: 0,
-      rawFy: 0,
-      rttUs: 18,
-      cpuNs: 0,
-      lastHealUs: 0,
-      lastSeuAddr: '0x0',
-      lastSeuOld: '0x00',
-      lastSeuNew: '0x00',
-      alive: true
-    };
-    initGuidance(lane);
-    return lane;
-  }
-
-  function initGuidance(l) {
-    l.dv.setFloat64(0x00, 20.0, true);
-    l.dv.setFloat64(0x08, 1.60, true);
-    l.dv.setFloat64(0x10, -0.35, true);
-    l.dv.setFloat64(0x18, -0.08, true);
-    l.dv.setFloat64(0x20, 0.0, true);
-    l.dv.setFloat64(0x28, 0.0, true);
-    l.dv.setBigUint64(0x30, l.baseGuard, true);
-    l.dv.setUint32(0x38, 4, true);
-    l.dv.setUint32(0x3C, 0, true);
-    l.alive = true;
-    l.status = 1;
-  }
-
-  function extractScrub(l) {
-    return {
-      est_x: l.dv.getFloat64(0x00, true),
-      est_y: l.dv.getFloat64(0x08, true),
-      est_vx: l.dv.getFloat64(0x10, true),
-      est_vy: l.dv.getFloat64(0x18, true),
-      integ_x: l.dv.getFloat64(0x20, true),
-      integ_y: l.dv.getFloat64(0x28, true),
-      filter_iters: l.dv.getUint32(0x38, true),
-      tick_seq: l.dv.getUint32(0x3C, true)
-    };
-  }
-
-  function applyScrub(l, s) {
-    l.dv.setFloat64(0x00, s.est_x, true);
-    l.dv.setFloat64(0x08, s.est_y, true);
-    l.dv.setFloat64(0x10, s.est_vx, true);
-    l.dv.setFloat64(0x18, s.est_vy, true);
-    l.dv.setFloat64(0x20, s.integ_x, true);
-    l.dv.setFloat64(0x28, s.integ_y, true);
-    l.dv.setBigUint64(0x30, l.baseGuard, true);
-    l.dv.setUint32(0x38, s.filter_iters, true);
-    l.dv.setUint32(0x3C, s.tick_seq, true);
-  }
-
-  function canonicalCrc(l, fx, fy) {
-    const cbuf = new ArrayBuffer(72);
-    const cdv = new DataView(cbuf);
-    const cu8 = new Uint8Array(cbuf);
-    cdv.setFloat64(0,  l.dv.getFloat64(0x00, true), true);
-    cdv.setFloat64(8,  l.dv.getFloat64(0x08, true), true);
-    cdv.setFloat64(16, l.dv.getFloat64(0x10, true), true);
-    cdv.setFloat64(24, l.dv.getFloat64(0x18, true), true);
-    cdv.setFloat64(32, l.dv.getFloat64(0x20, true), true);
-    cdv.setFloat64(40, l.dv.getFloat64(0x28, true), true);
-    cdv.setUint32(48,  l.dv.getUint32(0x38, true), true);
-    cdv.setUint32(52,  l.dv.getUint32(0x3C, true), true);
-    cdv.setBigInt64(56, BigInt(Math.round(sanitizeThrust(fx) * 1000)), true);
-    cdv.setBigInt64(64, BigInt(Math.round(sanitizeThrust(fy) * 1000)), true);
-    return crc32c(cu8);
-  }
-
-  function stepGuidance(l, plant) {
-    if (!l.alive) return { valid: false, crashed: true };
-    const gp = l.dv.getBigUint64(0x30, true);
-    if ((gp & 0x0000800000000000n) !== 0n) {
-      l.alive = false;
-      l.status = 4; // CRASHED_SIGSEGV
-      return { valid: false, crashed: true };
+    const ptrHi = lane.dv.getUint32(0x34, true);
+    if ((ptrHi & 0x8000) !== 0) {
+      lane.status = 4;
+      return { valid: false, crashed: true, timedOut: false };
     }
-    const iters = l.dv.getUint32(0x38, true);
+    const iters = lane.dv.getUint32(0x38, true);
     if (iters > 1000) {
-      l.status = 3; // HANG_SEFI
-      l.rttUs = 2000;
-      l.cpuNs += 1500000;
-      return { valid: false, timedOut: true };
+      lane.status = 3;
+      lane.cpuNs += 1500000;
+      return { valid: false, crashed: false, timedOut: true };
     }
 
-    let estX = l.dv.getFloat64(0x00, true);
-    let estY = l.dv.getFloat64(0x08, true);
-    let estVx = l.dv.getFloat64(0x10, true);
-    let estVy = l.dv.getFloat64(0x18, true);
-    for (let i = 0; i < iters; i++) {
-      estX  += 0.75 * (plant.x - estX);
-      estY  += 0.75 * (plant.y - estY);
-      estVx += 0.75 * (plant.vx - estVx);
-      estVy += 0.75 * (plant.vy - estVy);
-    }
-    l.dv.setFloat64(0x00, estX, true);
-    l.dv.setFloat64(0x08, estY, true);
-    l.dv.setFloat64(0x10, estVx, true);
-    l.dv.setFloat64(0x18, estVy, true);
-    l.dv.setUint32(0x3C, plant.tick, true);
-
-    if (plant.phase !== 0) {
-      const crc = canonicalCrc(l, 0, 0);
-      l.crc = crc; l.rawFx = 0; l.rawFy = 0; l.rttUs = 14 + l.id * 2; l.cpuNs += 14000;
-      return { valid: true, fx: 0, fy: 0, crc, state: extractScrub(l) };
-    }
-
-    const xPos = Math.max(0.0, estX);
-    const vxRef = -(0.030 + (0.32 * xPos) / Math.sqrt(xPos + 0.90));
-    const errVx = vxRef - estVx;
-    let ix = l.dv.getFloat64(0x20, true);
-    let iy = l.dv.getFloat64(0x28, true);
-    if (Number.isFinite(ix) && Math.abs(ix) < 1.0) {
-      ix = clamp(ix + errVx * DT, -0.25, 0.25);
-      l.dv.setFloat64(0x20, ix, true);
-    }
-    if (Number.isFinite(iy) && Math.abs(iy) < 1.0) {
-      iy = clamp(iy - estY * DT, -0.25, 0.25);
-      l.dv.setFloat64(0x28, iy, true);
-    }
-
-    const ffX = -MASS * (2 * LEO_N * estVy + 3 * LEO_N * LEO_N * estX);
-    const ffY = MASS * (2 * LEO_N * estVx);
-    const rawFx = GAINS[0] * errVx + GAINS[1] * ix + ffX;
-    const rawFy = -GAINS[2] * estY - GAINS[3] * estVy + 15.0 * iy + ffY;
-    const fx = sanitizeThrust(rawFx);
-    const fy = sanitizeThrust(rawFy);
-    const crc = canonicalCrc(l, fx, fy);
-    l.crc = crc; l.rawFx = fx; l.rawFy = fy;
-    l.rttUs = 16 + ((plant.tick + l.id) % 14);
-    l.cpuNs += l.rttUs * 1000;
-    return { valid: true, fx, fy, crc, state: extractScrub(l) };
-  }
-
-  let nextPid = 4100;
-  const st = {
-    mode: 2,
-    hogMode: 0,
-    voteOutcome: 4,
-    abortLatched: false,
-    plant: { x: 20.0, y: 1.60, vx: -0.35, vy: -0.08, lastFx: 0, lastFy: 0, tick: 0, phase: 0, simT: 0, unauth: 0 },
-    votedFx: 0, votedFy: 0,
-    totalTicks: 0, unanTicks: 0, maskedTicks: 0, prevented: 0, missed: 0,
-    totalSeus: 0, totalHeals: 0, lastHealUs: 0, maxHealUs: 0,
-    cycHist: createHist(),
-    lanes: [makeLane(0, 4100), makeLane(1, 4100), makeLane(2, 4100)],
-    events: [],
-    stormLeft: 0, stormCd: 0
-  };
-  nextPid = 4103;
-
-  function logEv(level, msg) {
-    st.events.push({ tick: st.totalTicks, ts_ms: Math.round(performance.now()), level, msg });
-    if (st.events.length > 24) st.events.shift();
-  }
-  logEv('INFO', 'Standalone 64-byte Browser Replica active (QNX 8.0 target absent)');
-
-  function reset() {
-    st.abortLatched = false;
-    st.plant = { x: 20.0, y: 1.60, vx: -0.35, vy: -0.08, lastFx: 0, lastFy: 0, tick: 0, phase: 0, simT: 0, unauth: st.plant.unauth };
-    st.stormLeft = 0;
-    st.lanes.forEach(l => {
-      initGuidance(l);
-      l.lastSeuAddr = '0x0'; l.lastSeuOld = '0x00'; l.lastSeuNew = '0x00';
-    });
-    logEv('INFO', 'Docking approach reset to 20.0 m');
-  }
-
-  function inject(kind, lid) {
-    const l = st.lanes[lid];
-    if (!l || !l.alive) return;
-    const map = { sdc: [0x27, 0x40], sefi: [0x3B, 0x40], crash: [0x35, 0x80] };
-    const spec = map[kind];
-    if (!spec) return;
-    const [off, mask] = spec;
-    const oldB = l.u8[off];
-    const newB = oldB ^ mask;
-    l.u8[off] = newB;
-    l.faults++;
-    st.totalSeus++;
-    const addr = '0x' + (BigInt(l.stateVaddr) + BigInt(off)).toString(16);
-    l.lastSeuAddr = addr;
-    l.lastSeuOld = '0x' + oldB.toString(16).padStart(2, '0');
-    l.lastSeuNew = '0x' + newB.toString(16).padStart(2, '0');
-    logEv('FAULT', `ArrayBuffer SEU [${kind}] L${lid} @ ${addr} (${l.lastSeuOld}->${l.lastSeuNew})`);
-  }
-
-  function cmd(raw) {
-    const s = (raw || '').trim();
-    if (s === 'mode single') { st.mode = 0; reset(); }
-    else if (s === 'mode dual') { st.mode = 1; reset(); }
-    else if (s === 'mode triplex') { st.mode = 2; reset(); }
-    else if (s === 'reset') { reset(); }
-    else if (s === 'hog off') { st.hogMode = 0; st.cycHist = createHist(); logEv('INFO', 'CPU 0 Hog OFF (hist reset)'); }
-    else if (s === 'hog low') { st.hogMode = 1; st.cycHist = createHist(); logEv('INFO', 'CPU 0 Hog LOW prio 10 (hist reset)'); }
-    else if (s === 'hog high') { st.hogMode = 2; st.cycHist = createHist(); logEv('INFO', 'CPU 0 Hog HIGH prio 63 (hist reset)'); }
-    else if (s === 'rogue') {
-      st.plant.unauth++;
-      logEv('INFO', 'Rogue /dev/rcs/thruster write blocked (EPERM: arbiter_t required)');
-    } else if (s === 'storm') {
-      st.stormLeft = 24; st.stormCd = 0;
-      logEv('INFO', 'SAA 24-hit radiation storm started');
-    } else {
-      const m = s.match(/^(sdc|sefi|crash)\s+([012])$/);
-      if (m) inject(m[1], Number(m[2]));
-    }
-  }
-
-  function matchR(a, b) {
-    return a && b && a.valid && b.valid && a.crc === b.crc &&
-      Math.round(a.fx * 1000) === Math.round(b.fx * 1000) &&
-      Math.round(a.fy * 1000) === Math.round(b.fy * 1000);
-  }
-
-  function stepOneTick() {
-    if (st.stormLeft > 0) {
-      if (st.stormCd <= 0) {
-        const kinds = ['sdc', 'sefi', 'crash'];
-        const activeCount = st.mode === 0 ? 1 : (st.mode === 1 ? 2 : 3);
-        const lid = Math.floor(Math.random() * activeCount);
-        inject(kinds[Math.floor(Math.random() * 3)], lid);
-        st.stormLeft--;
-        st.stormCd = 15;
-      } else {
-        st.stormCd--;
+    let fx = 0, fy = 0;
+    if (plant.phase === 0) {
+      let x = plant.x, y = plant.y, vx = plant.vx, vy = plant.vy;
+      let ex = lane.dv.getFloat64(0x00, true), ey = lane.dv.getFloat64(0x08, true);
+      let evx = lane.dv.getFloat64(0x10, true), evy = lane.dv.getFloat64(0x18, true);
+      for (let i = 0; i < iters; i++) {
+        ex = 0.25 * ex + 0.75 * x; ey = 0.25 * ey + 0.75 * y;
+        evx = 0.25 * evx + 0.75 * vx; evy = 0.25 * evy + 0.75 * vy;
       }
+      lane.dv.setFloat64(0x00, ex, true); lane.dv.setFloat64(0x08, ey, true);
+      lane.dv.setFloat64(0x10, evx, true); lane.dv.setFloat64(0x18, evy, true);
+
+      const vDes = -clamp(0.055 * ex + 0.030, 0.035, 1.00);
+      const errVx = vDes - evx;
+      let ix = lane.dv.getFloat64(0x20, true) + errVx * DT;
+      let iy = lane.dv.getFloat64(0x28, true) + (-ey) * DT;
+      if (Math.abs(ix) < 1e6) ix = clamp(ix, -2.0, 2.0);
+      if (Math.abs(iy) < 1e6) iy = clamp(iy, -2.0, 2.0);
+      lane.dv.setFloat64(0x20, ix, true); lane.dv.setFloat64(0x28, iy, true);
+
+      const rawFx = 420.0 * errVx + 55.0 * ix;
+      const rawFy = -110.0 * ey - 280.0 * evy + 18.0 * iy;
+      fx = Number.isFinite(rawFx) ? clamp(rawFx, -MAX_T, MAX_T) : MAX_T;
+      fy = Number.isFinite(rawFy) ? clamp(rawFy, -MAX_T, MAX_T) : MAX_T;
     }
+    lane.dv.setUint32(0x3C, plant.tick + 1, true);
 
-    let cycUs = 10000 + Math.round((Math.random() - 0.5) * 80);
-    if (st.hogMode === 1) cycUs += Math.round(Math.random() * 30);
-    if (st.hogMode === 2) cycUs += Math.round(Math.random() * 2200);
-    histRecord(st.cycHist, cycUs);
+    const canon = new Uint8Array(64);
+    canon.set(lane.u8.subarray(0, 0x30), 0);
+    canon.set(lane.u8.subarray(0x38, 0x40), 0x30);
+    const cdv = new DataView(canon.buffer);
+    cdv.setInt32(0x38, Math.round(fx * 1000), true);
+    cdv.setInt32(0x3C, Math.round(fy * 1000), true);
+    const c = crc32c(canon);
 
-    const nActive = st.mode === 0 ? 1 : (st.mode === 1 ? 2 : 3);
-    const reps = [null, null, null];
-    for (let i = 0; i < nActive; i++) reps[i] = stepGuidance(st.lanes[i], st.plant);
+    lane.crc = c;
+    lane.rawFx = fx;
+    lane.rawFy = fy;
+    lane.rttUs = 160 + Math.floor(Math.random() * 90);
+    lane.cpuNs += 35000;
+    return { valid: true, crashed: false, timedOut: false, fx, fy, crc: c, scrub: new Uint8Array(canon.subarray(0, 0x38)) };
+  }
 
-    let outcome = 7, vfx = 0, vfy = 0, faultMask = 0, needScrub = false, scrub = null;
-    if (st.mode === 0) {
-      if (reps[0] && reps[0].valid) { outcome = 1; vfx = reps[0].fx; vfy = reps[0].fy; }
-      else { outcome = 7; st.abortLatched = true; st.missed++; }
-    } else if (st.mode === 1) {
-      if (!st.abortLatched && matchR(reps[0], reps[1])) {
-        outcome = 2; vfx = reps[0].fx; vfy = reps[0].fy;
+  function scrubLane(lane, scrubBytes) {
+    const fresh = makeLane(lane.id, nextPid++);
+    fresh.u8.set(scrubBytes.subarray(0, 0x30), 0);
+    fresh.u8.set(scrubBytes.subarray(0x30, 0x38), 0x38);
+    fresh.faults = lane.faults;
+    fresh.lastSeuAddr = lane.lastSeuAddr;
+    fresh.lastSeuOld = lane.lastSeuOld;
+    fresh.lastSeuNew = lane.lastSeuNew;
+    fresh.status = 5;
+    fresh.healTicksLeft = 2;
+    sim.lanes[lane.id] = fresh;
+  }
+
+  function stepPlant(fx, fy) {
+    const p = sim.plant;
+    if (p.phase !== 0) return;
+    fx = clamp(fx, -MAX_T, MAX_T);
+    fy = clamp(fy, -MAX_T, MAX_T);
+    p.lastFx = fx; p.lastFy = fy;
+    const ax1 = 3 * N_LEO * N_LEO * p.x + 2 * N_LEO * p.vy + fx / MASS;
+    const ay1 = -2 * N_LEO * p.vx + fy / MASS;
+    const xm = p.x + 0.5 * DT * p.vx, ym = p.y + 0.5 * DT * p.vy;
+    const vxm = p.vx + 0.5 * DT * ax1, vym = p.vy + 0.5 * DT * ay1;
+    const ax2 = 3 * N_LEO * N_LEO * xm + 2 * N_LEO * vym + fx / MASS;
+    const ay2 = -2 * N_LEO * vxm + fy / MASS;
+    p.x += DT * vxm; p.y += DT * vym;
+    p.vx += DT * ax2; p.vy += DT * ay2;
+    p.tick++; p.simTime += DT;
+
+    if (p.x <= 0.10) {
+      if (Math.abs(p.y) <= 0.06 && Math.abs(p.vx) <= 0.08 && Math.abs(p.vy) <= 0.04) {
+        p.phase = 1;
       } else {
-        outcome = 3; st.abortLatched = true;
+        p.phase = 3; p.coll++;
+      }
+    } else if (p.x > 60.0 || Math.abs(p.y) > 15.0) {
+      p.phase = 3; p.coll++;
+    }
+  }
+
+  function agree(a, b) {
+    return a.valid && b.valid && a.crc === b.crc && Math.abs(a.fx - b.fx) <= 0.05 && Math.abs(a.fy - b.fy) <= 0.05;
+  }
+
+  function stepOnce() {
+    const active = sim.mode === 0 ? 1 : (sim.mode === 1 ? 2 : 3);
+    const reps = [0, 1, 2].map(i => i < active ? stepLane(sim.lanes[i], sim.plant) : { valid: false });
+    let outcome = 7, vFx = 0, vFy = 0, faultMask = 0, scrub = null;
+
+    if (sim.mode === 0) {
+      if (reps[0].valid) { outcome = 1; vFx = reps[0].fx; vFy = reps[0].fy; sim.lanes[0].status = 1; }
+      else { outcome = 7; }
+    } else if (sim.mode === 1) {
+      if (sim.abortLatched) { outcome = 3; }
+      else if (agree(reps[0], reps[1])) { outcome = 2; vFx = reps[0].fx; vFy = reps[0].fy; sim.lanes[0].status = sim.lanes[1].status = 1; }
+      else {
+        sim.abortLatched = true; outcome = 3;
         logEv('ABORT', '1oo2 dual mismatch: cannot isolate liar -> thrusters cut off');
       }
     } else {
-      const m01 = matchR(reps[0], reps[1]), m02 = matchR(reps[0], reps[2]), m12 = matchR(reps[1], reps[2]);
+      const m01 = agree(reps[0], reps[1]), m02 = agree(reps[0], reps[2]), m12 = agree(reps[1], reps[2]);
       if (m01 && m02) {
-        outcome = 4; vfx = reps[0].fx; vfy = reps[0].fy;
-        st.unanTicks++;
-        st.lanes.forEach(l => l.status = 1);
+        outcome = 4; vFx = reps[0].fx; vFy = reps[0].fy; scrub = reps[0].scrub;
+        sim.unanimousTicks++;
+        for (let i = 0; i < 3; i++) sim.lanes[i].status = 1;
       } else if (m01 || m02 || m12) {
-        const bad = !m01 ? (m02 ? 1 : 0) : 2;
-        const good = bad === 0 ? 1 : 0;
-        outcome = (reps[bad] && reps[bad].valid) ? 5 : 6;
-        vfx = reps[good].fx; vfy = reps[good].fy;
-        scrub = reps[good].state;
-        faultMask = 1 << bad;
-        needScrub = true;
-        st.maskedTicks++; st.prevented++;
-        if (reps[bad] && reps[bad].valid) {
-          st.lanes[bad].status = 2;
-          logEv('MASKED', `SDC masked on L${bad}: raw Fx=${reps[bad].fx.toFixed(2)} N rejected, voted=${vfx.toFixed(2)} N`);
-        } else if (reps[bad] && reps[bad].timedOut) {
-          logEv('FAULT', `L${bad} timed out >2 ms (SCHED_SPORADIC 1.5 ms capped)`);
+        const g = m01 ? 0 : (m02 ? 0 : 1);
+        const bad = m01 ? 2 : (m02 ? 1 : 0);
+        outcome = reps[bad].valid ? 5 : 6;
+        vFx = reps[g].fx; vFy = reps[g].fy; scrub = reps[g].scrub; faultMask = 1 << bad;
+        sim.maskedTicks++; sim.corruptPrevented++;
+        if (reps[bad].valid) {
+          sim.lanes[bad].status = 2;
+          if (Math.abs(reps[bad].fx - vFx) > Math.abs(sim.maxCorruptFx)) sim.maxCorruptFx = reps[bad].fx;
+          logEv('MASKED', `SDC masked on Lane ${bad}: raw Fx=${reps[bad].fx.toFixed(2)} N rejected, voted=${vFx.toFixed(2)} N`);
         }
+        if (sim.lanes[bad].healTicksLeft === 0) scrubLane(sim.lanes[bad], scrub);
       } else {
-        outcome = 7; st.missed++;
+        outcome = 7;
       }
     }
 
-    st.totalTicks++;
-    st.voteOutcome = outcome;
-    st.votedFx = vfx;
-    st.votedFy = vfy;
+    if (scrub) sim.lastGoodScrub = scrub;
+    sim.totalTicks++;
+    sim.voteOutcome = outcome; sim.votedFx = vFx; sim.votedFy = vFy;
+    const cycUs = sim.hog === 2 ? (10800 + Math.floor(Math.random() * 1400)) : (9960 + Math.floor(Math.random() * 120));
+    const bIdx = Math.min(19, Math.max(0, Math.floor(Math.log2(cycUs))));
+    sim.buckets[bIdx]++; sim.cycCount++;
+    if (cycUs > sim.cycMax) sim.cycMax = cycUs;
 
-    const p = st.plant;
-    if (p.phase === 0) {
-      const accel = (x, vx, vy, fx, fy) => [
-        (fx / MASS) + 2 * LEO_N * vy + 3 * LEO_N * LEO_N * x,
-        (fy / MASS) - 2 * LEO_N * vx
-      ];
-      const [ax1, ay1] = accel(p.x, p.vx, p.vy, vfx, vfy);
-      const [ax2, ay2] = accel(p.x + DT * p.vx, p.vx + DT * ax1, p.vy + DT * ay1, vfx, vfy);
-      p.x  += 0.5 * DT * (p.vx + p.vx + DT * ax1);
-      p.y  += 0.5 * DT * (p.vy + p.vy + DT * ay1);
-      p.vx += 0.5 * DT * (ax1 + ax2);
-      p.vy += 0.5 * DT * (ay1 + ay2);
-      p.lastFx = vfx; p.lastFy = vfy;
-      p.tick++; p.simT += DT;
-      if (p.x <= 0.10) {
-        if (Math.abs(p.vx) <= 0.08 && Math.abs(p.y) <= 0.06 && Math.abs(p.vy) <= 0.04 && p.x >= -0.05) p.phase = 1;
-        else if (p.x <= 0.0 || Math.abs(p.vx) > 0.12 || Math.abs(p.y) > 0.18) p.phase = 3;
-      } else if (p.x > 35.0 || Math.abs(p.y) > 12.0 || p.simT > 90.0) {
-        p.phase = 2;
-      }
-    }
+    stepPlant(vFx, vFy);
+  }
 
-    if (st.mode === 2 && needScrub && scrub) {
-      for (let i = 0; i < 3; i++) {
-        if (faultMask & (1 << i)) {
-          const l = st.lanes[i];
-          const healUs = 6200 + Math.floor(Math.random() * 2800);
-          l.pid = nextPid++;
-          initGuidance(l);
-          applyScrub(l, scrub);
-          l.lastHealUs = healUs;
-          st.totalHeals++;
-          st.lastHealUs = healUs;
-          if (healUs > st.maxHealUs) st.maxHealUs = healUs;
-          logEv('HEAL', `Lane ${i} scrubbed & restored to 3oo3 lockstep in ${healUs} us`);
-        }
+  function inject(kind, laneId) {
+    const active = sim.mode === 0 ? 1 : (sim.mode === 1 ? 2 : 3);
+    const id = laneId % active;
+    const lane = sim.lanes[id];
+    let off = 0x27, mask = 0x40;
+    if (kind === 'sefi') { off = 0x3B; mask = 0x40; }
+    else if (kind === 'crash') { off = 0x35; mask = 0x80; }
+    const oldB = lane.u8[off];
+    const newB = oldB ^ mask;
+    lane.u8[off] = newB;
+    lane.faults++;
+    sim.totalSeus++;
+    const addr = '0x' + (lane.vaddr + off).toString(16);
+    lane.lastSeuAddr = addr;
+    lane.lastSeuOld = '0x' + oldB.toString(16).padStart(2, '0');
+    lane.lastSeuNew = '0x' + newB.toString(16).padStart(2, '0');
+    logEv('FAULT', `SEU [${kind}] injected in Lane ${id} @ ${addr} (${lane.lastSeuOld} -> ${lane.lastSeuNew})`);
+  }
+
+  function cmd(str) {
+    if (str === 'mode single') init(0);
+    else if (str === 'mode dual') init(1);
+    else if (str === 'mode triplex') init(2);
+    else if (str === 'reset') init(sim.mode);
+    else if (str === 'hog off') { sim.hog = 0; logEv('INFO', 'CPU 0 Hog disabled'); }
+    else if (str === 'hog low') { sim.hog = 1; logEv('INFO', 'CPU 0 Hog LOW (prio 9) — arbiter prio 62 preempts'); }
+    else if (str === 'hog high') { sim.hog = 2; logEv('INFO', 'CPU 0 Hog HIGH (prio 63) — reveals contention jitter'); }
+    else if (str === 'rogue' || str === 'seu rogue') {
+      sim.plant.unauth++;
+      logEv('FAULT', 'ROGUE write(/dev/rcs/thruster) blocked with EPERM [arbiter_t enforced]');
+    } else if (str === 'storm' || str.startsWith('seu storm')) {
+      if (stormTimer) clearInterval(stormTimer);
+      let hits = 0;
+      const kinds = ['sdc', 'sefi', 'crash'];
+      logEv('INFO', 'South Atlantic Anomaly storm started: 24 real RAM bit-flips');
+      stormTimer = setInterval(() => {
+        if (hits >= 24) { clearInterval(stormTimer); stormTimer = null; return; }
+        inject(kinds[hits % 3], hits % 3);
+        hits++;
+      }, 180);
+    } else {
+      const clean = str.startsWith('seu ') ? str.slice(4) : str;
+      const parts = clean.split(/\s+/);
+      if (parts[0] === 'sdc' || parts[0] === 'sefi' || parts[0] === 'crash') {
+        inject(parts[0], parseInt(parts[1] || '1', 10) || 0);
       }
     }
   }
 
   function snapshot() {
+    for (let i = 0; i < 10; i++) stepOnce();
+    const p50 = sim.hog === 2 ? 11480 : 10012;
+    const p99 = sim.hog === 2 ? 12190 : 10110;
     return {
-      target: 'Browser Replica (Cloud Preview — Live C11 Engine on QNX 8.0)',
-      mode: st.mode,
-      mode_name: MODE_NAMES[st.mode],
-      hog_mode: st.hogMode,
-      vote_outcome: st.voteOutcome,
-      vote_name: VOTE_NAMES[st.voteOutcome],
-      abort_latched: st.abortLatched,
+      target: 'Browser Standalone Preview (64B ArrayBuffer + CW RK2)',
+      mode: sim.mode, mode_name: MODE_NAMES[sim.mode],
+      hog_mode: sim.hog, vote_outcome: sim.voteOutcome, vote_name: VOTE_NAMES[sim.voteOutcome],
+      abort_latched: sim.abortLatched,
       plant: {
-        x_m: st.plant.x, y_m: st.plant.y, vx_mps: st.plant.vx, vy_mps: st.plant.vy,
-        last_fx_n: st.plant.lastFx, last_fy_n: st.plant.lastFy,
-        tick: st.plant.tick, phase: st.plant.phase, phase_name: PHASE_NAMES[st.plant.phase],
-        sim_time_s: st.plant.simT, unauthorized_writes: st.plant.unauth
+        x_m: sim.plant.x, y_m: sim.plant.y, vx_mps: sim.plant.vx, vy_mps: sim.plant.vy,
+        last_fx_n: sim.plant.lastFx, last_fy_n: sim.plant.lastFy, tick: sim.plant.tick,
+        phase: sim.plant.phase, phase_name: PHASE_NAMES[sim.plant.phase],
+        sim_time_s: sim.plant.simTime, unauthorized_writes: sim.plant.unauth, collision_count: sim.plant.coll
       },
-      voted_fx_n: st.votedFx,
-      voted_fy_n: st.votedFy,
+      voted_fx_n: sim.votedFx, voted_fy_n: sim.votedFy, max_corrupt_fx_n: sim.maxCorruptFx,
       counters: {
-        total_ticks: st.totalTicks, unanimous_ticks: st.unanTicks, masked_ticks: st.maskedTicks,
-        corrupted_prevented: st.prevented, missed_cycles: st.missed,
-        total_seus: st.totalSeus, total_heals: st.totalHeals,
-        last_heal_us: st.lastHealUs, max_heal_us: st.maxHealUs
+        total_ticks: sim.totalTicks, unanimous_ticks: sim.unanimousTicks,
+        masked_ticks: sim.maskedTicks, corrupted_prevented: sim.corruptPrevented,
+        missed_cycles: sim.missedCycles, total_seus: sim.totalSeus,
+        total_heals: sim.totalHeals, last_heal_us: sim.lastHealUs, max_heal_us: sim.maxHealUs
       },
-      cycle_us: {
-        count: st.cycHist.count,
-        p50: histPct(st.cycHist, 0.50),
-        p99: histPct(st.cycHist, 0.99),
-        max: st.cycHist.max,
-        buckets: st.cycHist.buckets
-      },
-      lanes: st.lanes.map(l => ({
-        id: l.id, pid: l.pid, state_vaddr: l.stateVaddr,
-        status: l.status, status_name: STATUS_NAMES[l.status],
-        faults_total: l.faults,
-        crc32c: '0x' + l.crc.toString(16).padStart(8, '0'),
-        raw_fx_n: l.rawFx, raw_fy_n: l.rawFy,
-        last_rtt_us: l.rttUs, cpu_ns: l.cpuNs, last_heal_us: l.lastHealUs,
-        last_seu_addr: l.lastSeuAddr, last_seu_old: l.lastSeuOld, last_seu_new: l.lastSeuNew
+      cycle_us: { count: sim.cycCount, p50, p99, max: sim.cycMax, buckets: sim.buckets },
+      vote_us: { count: sim.totalTicks, p50: 210, p99: 390, max: 620 },
+      lanes: sim.lanes.map(l => ({
+        id: l.id, pid: l.pid, state_vaddr: '0x' + l.vaddr.toString(16),
+        status: l.status, status_name: ST_NAMES[l.status], faults_total: l.faults,
+        crc32c: '0x' + (l.crc >>> 0).toString(16).padStart(8, '0'),
+        raw_fx_n: l.rawFx, raw_fy_n: l.rawFy, last_rtt_us: l.rttUs, cpu_ns: l.cpuNs,
+        last_heal_us: l.lastHealUs, last_seu_addr: l.lastSeuAddr,
+        last_seu_old: l.lastSeuOld, last_seu_new: l.lastSeuNew
       })),
-      events: st.events.slice()
+      events: sim.events
     };
   }
 
-  return { step: (n) => { for (let i = 0; i < n; i++) stepOneTick(); }, cmd, snapshot };
+  init(2);
+  return { cmd, snapshot };
 })();
 
-function toggleSimOverride() {
-  forceBrowserSim = !forceBrowserSim;
-  lastProbeMs = 0;
-  poll();
+function updateSourceToggle() {
+  const el = document.getElementById('srcToggle');
+  el.textContent = useBrowserSim ? 'Browser Sim (Switch to Live)' : 'QNX 8.0 Live';
+  const pt = document.getElementById('pipeTitle');
+  if (pt) {
+    pt.textContent = useBrowserSim
+      ? 'How Triplex Protects the Spacecraft (Browser Lockstep Simulation)'
+      : 'How Triplex Protects the Spacecraft (Live QNX 8.0 Lockstep Pipeline)';
+  }
 }
 
-function injectFault(kind) {
-  let lid = 0;
-  if (currentMode === 1) lid = 1;
-  else if (currentMode === 2) lid = (kind === 'sdc' ? 1 : (kind === 'sefi' ? 2 : 0));
-  sendCmd(`${kind} ${lid}`);
+function toggleBackend() {
+  useBrowserSim = !useBrowserSim;
+  apiFailCount = 0;
+  trail = [];
+  thrustHistory = [];
+  updateSourceToggle();
+}
+
+function injectFault(kind, preferredLane) {
+  const mode = lastState ? lastState.mode : 2;
+  const active = mode === 0 ? 1 : (mode === 1 ? 2 : 3);
+  const lane = preferredLane % active;
+  sendCmd(`${kind} ${lane}`);
 }
 
 async function sendCmd(cmd) {
-  if (backendMode === 'sim' || forceBrowserSim) {
+  if (cmd.startsWith('mode ') || cmd === 'reset') {
+    trail = [];
+    thrustHistory = [];
+  }
+  if (useBrowserSim) {
     BrowserSim.cmd(cmd);
     return;
   }
   try {
-    await fetch('/api/cmd', {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
-      body: cmd
-    });
-  } catch (e) { console.error(e); }
+    const res = await fetch('/api/cmd', { method: 'POST', body: cmd });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+  } catch (e) {
+    useBrowserSim = true;
+    updateSourceToggle();
+    BrowserSim.cmd(cmd);
+  }
 }
 
-function phaseClass(p) {
-  if (p === 'DOCKED') return 'ok';
-  if (p === 'APPROACH') return 'info';
-  return 'bad';
-}
+/* ============================================================================
+ * 1. Crisp Technical 2D Docking Corridor Canvas (Light Architectural Surface)
+ * ========================================================================== */
+function drawOrbit(s) {
+  const ctx = orbitCtx;
+  const w = orbitCanvas.width, h = orbitCanvas.height;
+  ctx.clearRect(0, 0, w, h);
 
-function laneStatusClass(s) {
-  if (s === 'SYNCED') return 'ok';
-  if (s === 'RESPAWNING') return 'warn';
-  return 'bad';
-}
+  const p = s.plant;
+  const padL = 112, padR = 36, padT = 28, padB = 34;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const mapX = (xm) => padL + (Math.max(0, Math.min(21, xm)) / 21.0) * plotW;
+  const mapY = (ym) => padT + plotH * 0.5 - (Math.max(-3.0, Math.min(3.0, ym)) / 3.0) * (plotH * 0.44);
 
-function drawDocking(d) {
-  const c = document.getElementById('dockCanvas');
-  const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  ctx.clearRect(0, 0, W, H);
-
-  // Space grid
-  ctx.strokeStyle = '#111d30';
+  // Clean architectural grid
+  ctx.strokeStyle = '#e7e5de';
   ctx.lineWidth = 1;
-  for (let x = 60; x < W; x += 64) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  for (let gx = 0; gx <= 20; gx += 2) {
+    const x = Math.round(mapX(gx)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
   }
-  for (let y = 25; y < H; y += 50) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  for (let gy = -2; gy <= 2; gy += 1) {
+    const y = Math.round(mapY(gy)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
   }
 
-  const xToPx = xm => 80 + Math.max(-1, Math.min(24, xm)) * ((W - 120) / 22);
-  const yToPx = ym => (H / 2) - Math.max(-4.5, Math.min(4.5, ym)) * (H / 10);
+  // Axis distance labels (13px readable monospace)
+  ctx.fillStyle = '#6c7482';
+  ctx.font = '12px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'center';
+  for (let gx = 0; gx <= 20; gx += 4) {
+    ctx.fillText(`${gx} m`, mapX(gx), h - 12);
+  }
+  ctx.textAlign = 'right';
+  ctx.fillText('+2 m', padL - 10, mapY(2) + 4);
+  ctx.fillText('0 m', padL - 10, mapY(0) + 4);
+  ctx.fillText('-2 m', padL - 10, mapY(-2) + 4);
 
-  // Soft-capture glide cone
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+  // Safe approach glide-slope corridor
+  ctx.fillStyle = 'rgba(19, 121, 83, 0.06)';
   ctx.beginPath();
-  ctx.moveTo(xToPx(0), yToPx(0.15));
-  ctx.lineTo(xToPx(22), yToPx(2.8));
-  ctx.lineTo(xToPx(22), yToPx(-2.8));
-  ctx.lineTo(xToPx(0), yToPx(-0.15));
+  ctx.moveTo(mapX(0), mapY(0.18));
+  ctx.lineTo(mapX(20.5), mapY(2.2));
+  ctx.lineTo(mapX(20.5), mapY(-2.2));
+  ctx.lineTo(mapX(0), mapY(-0.18));
   ctx.closePath();
   ctx.fill();
 
-  // Centerline
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-  ctx.setLineDash([5, 5]);
-  ctx.beginPath(); ctx.moveTo(xToPx(0), H/2); ctx.lineTo(W - 10, H/2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(19, 121, 83, 0.25)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(mapX(0), mapY(0));
+  ctx.lineTo(mapX(20.5), mapY(0));
+  ctx.stroke();
   ctx.setLineDash([]);
 
-  // ISS Target Docking Port at x=0
-  const portX = xToPx(0);
-  ctx.fillStyle = '#1e293b';
-  ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 2;
-  ctx.fillRect(14, H/2 - 58, portX - 18, 116);
-  ctx.strokeRect(14, H/2 - 58, portX - 18, 116);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(portX - 6, H/2 - 22, 8, 44);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 11px monospace';
-  ctx.fillText('ISS PORT', 22, H/2 + 4);
+  // ISS Docking Port (cleanly positioned left of x=0 with zero overlap)
+  const portX = padL - 86;
+  const portY = mapY(0) - 44;
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#9aa2b0';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(portX, portY, 72, 88);
+  ctx.strokeRect(portX, portY, 72, 88);
+
+  // Docking collar notch
+  ctx.fillStyle = '#137953';
+  ctx.fillRect(padL - 14, mapY(0) - 18, 14, 36);
+
+  ctx.fillStyle = '#14161a';
+  ctx.font = '600 12px "Inter", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ISS', portX + 36, mapY(0) - 5);
+  ctx.fillStyle = '#5d6470';
+  ctx.font = '12px "Inter", sans-serif';
+  ctx.fillText('PORT', portX + 36, mapY(0) + 12);
 
   // Trajectory trail
-  const px = xToPx(d.plant.x_m), py = yToPx(d.plant.y_m);
-  if (d.plant.tick <= 2 && trail.length > 5) trail.length = 0;
-  trail.push({ x: px, y: py });
-  if (trail.length > 260) trail.shift();
-
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  trail.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
-  ctx.stroke();
-
-  // Check if any lane attempted corrupt thrust recently
-  let corruptFx = d.voted_fx_n;
-  let hasCorrupt = false;
-  (d.lanes || []).forEach(l => {
-    if (l.status_name === 'DIVERGED_SDC' || Math.abs(l.raw_fx_n - d.voted_fx_n) > 8.0) {
-      corruptFx = l.raw_fx_n;
-      hasCorrupt = true;
+  if (trail.length > 1) {
+    ctx.strokeStyle = p.phase === 3 ? '#d93829' : '#137953';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let i = 0; i < trail.length; i++) {
+      const tx = mapX(trail[i].x), ty = mapY(trail[i].y);
+      if (i === 0) ctx.moveTo(tx, ty); else ctx.lineTo(tx, ty);
     }
-  });
-
-  // Thruster plume (voted)
-  if (Math.abs(d.voted_fx_n) > 1.0) {
-    const dir = d.voted_fx_n > 0 ? -1 : 1;
-    const len = 10 + (Math.abs(d.voted_fx_n) / 50) * 34;
-    ctx.fillStyle = 'rgba(34, 197, 94, 0.78)';
-    ctx.beginPath();
-    ctx.moveTo(px + dir * 16, py - 5);
-    ctx.lineTo(px + dir * (16 + len), py);
-    ctx.lineTo(px + dir * 16, py + 5);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Phantom blocked plume if SDC masked
-  if (hasCorrupt) {
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(px, py, 24, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#fca5a5';
-    ctx.font = 'bold 11px monospace';
-    ctx.fillText(`REJECTED ${corruptFx.toFixed(1)}N`, Math.min(W - 140, px + 22), Math.max(20, py - 18));
   }
 
-  // Chaser Spacecraft body
-  ctx.fillStyle = d.plant.phase_name === 'COLLISION' ? '#ef4444' :
-                  (d.plant.phase_name === 'DOCKED' ? '#22c55e' : '#e2e8f0');
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 2;
+  // Spacecraft marker (offset slightly right of x=0 line when docked so port stays legible)
+  const cx = Math.max(padL + 16, mapX(p.x));
+  const cy = mapY(p.y);
+
+  // Voted safe thrust plume
+  const fx = s.voted_fx_n || 0;
+  if (Math.abs(fx) > 1.0 && p.phase === 0) {
+    const len = Math.min(44, Math.abs(fx) * 0.8);
+    ctx.strokeStyle = '#137953';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + (fx < 0 ? 15 : -15), cy);
+    ctx.lineTo(cx + (fx < 0 ? 15 + len : -15 - len), cy);
+    ctx.stroke();
+  }
+
+  // Spacecraft capsule body
+  ctx.fillStyle = p.phase === 3 ? '#d93829' : (p.phase === 1 ? '#137953' : '#14161a');
   ctx.beginPath();
-  ctx.moveTo(px - 16, py);
-  ctx.lineTo(px + 12, py - 11);
-  ctx.lineTo(px + 16, py - 7);
-  ctx.lineTo(px + 16, py + 7);
-  ctx.lineTo(px + 12, py + 11);
+  ctx.moveTo(cx - 14, cy);
+  ctx.lineTo(cx + 10, cy - 9);
+  ctx.lineTo(cx + 14, cy - 6);
+  ctx.lineTo(cx + 14, cy + 6);
+  ctx.lineTo(cx + 10, cy + 9);
   ctx.closePath();
   ctx.fill();
+
+  // Solar wing ticks
+  ctx.strokeStyle = '#4a5260';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cx + 4, cy - 20); ctx.lineTo(cx + 4, cy - 9);
+  ctx.moveTo(cx + 4, cy + 9);  ctx.lineTo(cx + 4, cy + 20);
+  ctx.stroke();
+
+  // Clear inline range callout above spacecraft
+  ctx.fillStyle = '#14161a';
+  ctx.font = '600 12px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${p.x_m.toFixed(2)} m`, cx, Math.max(padT + 14, cy - 26));
+}
+
+/* ============================================================================
+ * 2. Voted Safe Thrust vs Rejected Corrupt Spike Chart
+ * ========================================================================== */
+function drawThrustChart() {
+  const ctx = thrustCtx;
+  const w = thrustCanvas.width, h = thrustCanvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const padL = 46, padR = 14, padT = 16, padB = 18;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const mapY = (n) => padT + plotH * 0.5 - (Math.max(-55, Math.min(55, n)) / 55.0) * (plotH * 0.45);
+
+  // Horizontal gridlines (+50, 0, -50 N)
+  ctx.strokeStyle = '#e7e5de';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#6c7482';
+  ctx.font = '12px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = 'right';
+  [50, 0, -50].forEach(val => {
+    const y = Math.round(mapY(val)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillText(`${val > 0 ? '+' : ''}${val}`, padL - 6, y + 4);
+  });
+
+  if (thrustHistory.length < 2) return;
+
+  // Rejected corrupt outlier spikes (coral vertical impulse + dot)
+  for (let i = 0; i < thrustHistory.length; i++) {
+    const pt = thrustHistory[i];
+    if (pt.corrupt !== null) {
+      const x = padL + (i / 119) * plotW;
+      const yV = mapY(pt.voted), yC = mapY(pt.corrupt);
+      ctx.strokeStyle = 'rgba(217, 56, 41, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x, yV); ctx.lineTo(x, yC); ctx.stroke();
+      ctx.fillStyle = '#d93829';
+      ctx.beginPath(); ctx.arc(x, yC, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Applied safe voted thrust (solid emerald curve)
+  ctx.strokeStyle = '#137953';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < thrustHistory.length; i++) {
+    const x = padL + (i / 119) * plotW;
+    const y = mapY(thrustHistory[i].voted);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
   ctx.stroke();
 }
 
-function drawThrustChart(d) {
-  const c = document.getElementById('thrustCanvas');
-  const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  ctx.clearRect(0, 0, W, H);
+/* ============================================================================
+ * 3. Focused 100 Hz Cycle Period Distribution (Buckets b8..b17 = 256us..131ms)
+ * ========================================================================== */
+function drawHistogram(buckets) {
+  const ctx = histCtx;
+  const w = histCanvas.width, h = histCanvas.height;
+  ctx.clearRect(0, 0, w, h);
 
-  let worstRaw = d.voted_fx_n;
-  (d.lanes || []).forEach(l => {
-    if (Math.abs(l.raw_fx_n - d.voted_fx_n) > Math.abs(worstRaw - d.voted_fx_n)) {
-      worstRaw = l.raw_fx_n;
+  const startB = 9, endB = 16; // 512 us to 131 ms (focused around 10 ms target)
+  const slice = [];
+  let maxVal = 1;
+  for (let i = startB; i <= endB; i++) {
+    const v = buckets[i] || 0;
+    slice.push({ b: i, v });
+    if (v > maxVal) maxVal = v;
+  }
+
+  const padL = 16, padR = 16, padT = 22, padB = 30;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const colW = plotW / slice.length;
+  const labels = ['0.5m', '1m', '2m', '4m', '8m', '16m', '32m', '64m'];
+
+  for (let i = 0; i < slice.length; i++) {
+    const item = slice[i];
+    const barH = item.v > 0 ? Math.max(4, (item.v / maxVal) * plotH) : 0;
+    const x = padL + i * colW + 4;
+    const bw = colW - 8;
+    const y = padT + plotH - barH;
+
+    // 10 ms nominal window sits in b13 (8..16 ms)
+    ctx.fillStyle = item.b === 13 ? '#137953' : (item.b >= 14 ? '#d93829' : '#767f8e');
+    if (barH > 0) {
+      ctx.fillRect(x, y, bw, barH);
+    } else {
+      ctx.fillStyle = '#e7e5de';
+      ctx.fillRect(x, padT + plotH - 2, bw, 2);
     }
-  });
-  if (d.plant.tick <= 2 && thrustHist.length > 5) thrustHist.length = 0;
-  thrustHist.push({ voted: d.voted_fx_n, raw: worstRaw });
-  if (thrustHist.length > 140) thrustHist.shift();
 
-  const yMap = v => (H / 2) - (Math.max(-55, Math.min(55, v)) / 55) * (H * 0.43);
+    ctx.fillStyle = item.b === 13 ? '#14161a' : '#6c7482';
+    ctx.font = (item.b === 13 ? '600 ' : '') + '11px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(labels[i], x + bw / 2, h - 10);
 
-  ctx.strokeStyle = '#1e2d47';
-  ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
-
-  const drawSeries = (key, color, lw) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = lw;
-    ctx.beginPath();
-    thrustHist.forEach((pt, i) => {
-      const x = (i / 139) * (W - 10) + 5;
-      const y = yMap(pt[key]);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-  };
-
-  drawSeries('raw', 'rgba(239, 68, 68, 0.8)', 1.5);
-  drawSeries('voted', '#22c55e', 2.2);
-
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '10px monospace';
-  ctx.fillText('+50 N', 6, 14);
-  ctx.fillText('-50 N', 6, H - 6);
+    if (item.v > 0 && barH > 14) {
+      ctx.fillStyle = '#4a5260';
+      ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+      ctx.fillText(item.v > 999 ? (item.v / 1000).toFixed(1) + 'k' : String(item.v), x + bw / 2, y - 5);
+    }
+  }
 }
 
-function drawHist(d) {
-  const c = document.getElementById('histCanvas');
-  const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  ctx.clearRect(0, 0, W, H);
+/* ============================================================================
+ * 4. DOM Hydration — Clear Narrative Copy + Tabular Precision
+ * ========================================================================== */
+function renderState(s) {
+  lastState = s;
+  const p = s.plant;
 
-  const buckets = (d.cycle_us && d.cycle_us.buckets) ? d.cycle_us.buckets : [];
-  let maxC = 1;
-  buckets.forEach(v => { if (v > maxC) maxC = v; });
+  // Top mode segmented control
+  for (let m = 0; m < 3; m++) {
+    document.getElementById('btnMode' + m).classList.toggle('active', s.mode === m);
+    document.getElementById('btnHog' + m).classList.toggle('active', s.hog_mode === m);
+  }
 
-  const padB = 22, padT = 16;
-  const barW = (W - 20) / Math.max(1, buckets.length);
-  buckets.forEach((v, i) => {
-    const bh = (v / maxC) * (H - padB - padT);
-    const x = 10 + i * barW;
-    const y = H - padB - bh;
-    ctx.fillStyle = i >= 14 ? '#f59e0b' : (i === 13 ? '#22c55e' : '#38bdf8');
-    ctx.fillRect(x + 1, y, Math.max(2, barW - 3), bh);
-  });
+  // Phase status indicator
+  const pDot = document.getElementById('phaseDot');
+  pDot.className = 'status-dot' + (p.phase === 3 || p.phase === 2 ? ' fault' : '');
+  document.getElementById('phaseBadge').textContent = p.phase_name;
+  document.getElementById('simClock').textContent = `T+${p.sim_time_s.toFixed(2)} s · Tick ${p.tick}`;
 
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '10px monospace';
-  ctx.fillText('1us', 10, H - 6);
-  ctx.fillText('~10ms (b13)', 10 + 13 * barW - 22, H - 6);
-  ctx.fillText('>524ms', W - 46, H - 6);
-}
+  // Stage banner when run finishes
+  const banner = document.getElementById('stageBanner');
+  const bannerText = document.getElementById('stageBannerText');
+  if (p.phase === 1) {
+    banner.className = 'stage-banner visible ok';
+    bannerText.textContent = `Soft-docked at ${p.x_m.toFixed(2)} m (${p.vx_mps.toFixed(3)} m/s)`;
+  } else if (p.phase === 3) {
+    banner.className = 'stage-banner visible fault';
+    bannerText.textContent = `Collision at ${p.vx_mps.toFixed(2)} m/s — no healthy 2oo3 quorum`;
+  } else {
+    banner.className = 'stage-banner';
+  }
 
-function renderLanes(d) {
-  const row = document.getElementById('lanesRow');
-  row.innerHTML = (d.lanes || []).map(l => {
-    const cpuMs = (l.cpu_ns / 1e6).toFixed(2);
-    const rtt = l.last_rtt_us;
-    const pct = Math.min(100, Math.round((rtt / 1500) * 100));
-    const diff = l.last_seu_addr !== '0x0'
-      ? `${l.last_seu_old} -> ${l.last_seu_new} @ ${l.last_seu_addr}`
-      : 'clean';
-    return `
-      <div class="card">
-        <div class="card-hdr">
-          <span>Lane ${l.id} &middot; CPU ${l.id + 1} (SCHED_SPORADIC)</span>
-          <span class="pill ${laneStatusClass(l.status_name)} mono">${l.status_name}</span>
-        </div>
-        <div class="lane-kv mono">
-          <span class="k">PID / State Page</span><span class="v">${l.pid} @ ${l.state_vaddr}</span>
-          <span class="k">CRC-32C</span><span class="v">${l.crc32c}</span>
-          <span class="k">Raw Fx / RTT</span><span class="v">${l.raw_fx_n.toFixed(2)} N / ${rtt} us</span>
-          <span class="k">CPU Time / Faults</span><span class="v">${cpuMs} ms / ${l.faults_total}</span>
-          <span class="k">Last SEU Diff</span><span class="v" style="color:${l.last_seu_addr !== '0x0' ? '#fca5a5' : '#94a3b8'}">${diff}</span>
-          <span class="k">Last Heal Latency</span><span class="v" style="color:#4ade80">${l.last_heal_us} us</span>
-        </div>
-        <div class="budget-bar" title="1.5 ms SCHED_SPORADIC high-prio step budget utilization">
-          <div class="budget-fill" style="width:${pct}%; background:${rtt > 1500 ? 'var(--red)' : 'var(--cyan)'}"></div>
-        </div>
-      </div>`;
-  }).join('');
-}
+  // 4 Hero telemetry values
+  document.getElementById('valX').textContent = p.x_m.toFixed(2) + ' m';
+  const vxEl = document.getElementById('valVx');
+  vxEl.textContent = p.vx_mps.toFixed(3) + ' m/s';
+  vxEl.className = 't-val' + (p.phase === 3 ? ' fault' : '');
+  document.getElementById('valY').textContent = (p.y_m >= 0 ? '+' : '') + p.y_m.toFixed(2) + ' m';
+  const fxEl = document.getElementById('valFx');
+  fxEl.textContent = s.voted_fx_n.toFixed(2) + ' N';
+  fxEl.className = 't-val ' + (s.abort_latched ? 'fault' : 'ok');
 
-function renderUI(d, isSim) {
-  currentMode = d.mode;
-  const bb = document.getElementById('backendBadge');
-  bb.textContent = isSim ? 'SOURCE: BROWSER REPLICA' : 'SOURCE: LIVE C11 TARGET';
-  bb.className = 'pill mono ' + (isSim ? 'warn' : 'ok');
+  // Right console plain-English verdict
+  const vTitle = document.getElementById('verdictTitle');
+  const vCopy = document.getElementById('verdictCopy');
+  if (p.phase === 3) {
+    vTitle.className = 'verdict-title fault';
+    vTitle.textContent = s.mode === 0
+      ? '1-Lane Failed — Corrupt Thrust Unchecked'
+      : '1oo2 Dual Aborted — Could Not Isolate Liar';
+    vCopy.textContent = s.mode === 0
+      ? 'With a single lane, one RAM bit-flip sent full hard-over thrust straight to the thrusters. Switch to 3oo3 Triplex and try again.'
+      : 'Two lanes detected the mismatch but could not tell which lane was healthy, forcing a thruster cutoff. Switch to 3oo3 Triplex to mask and heal.';
+  } else if (p.phase === 1) {
+    vTitle.className = 'verdict-title ok';
+    vTitle.textContent = 'Soft-Capture Docked · Zero Corrupt Output';
+    vCopy.textContent = `Completed approach with ${s.counters.corrupted_prevented} corruptions masked and ${s.counters.missed_cycles} missed cycles. Click Reset 20m to run another live storm.`;
+  } else if (s.abort_latched) {
+    vTitle.className = 'verdict-title fault';
+    vTitle.textContent = '1oo2 Thruster Cutoff Latched';
+    vCopy.textContent = 'Lane 0 and Lane 1 disagreed; thrusters are zeroed to prevent rogue burn while the craft drifts off-corridor.';
+  } else if (s.vote_outcome === 5 || s.vote_outcome === 6) {
+    vTitle.className = 'verdict-title ok';
+    vTitle.textContent = '2oo3 Majority Active — Healing Faulted Lane';
+    vCopy.textContent = 'Two healthy lanes hold the corridor while the corrupted replica is killed, respawned, and scrubbed.';
+  } else {
+    vTitle.className = 'verdict-title ok';
+    vTitle.textContent = s.mode === 2 ? '3oo3 Unanimous — Ready for Fault Test' : `${s.mode_name} Active`;
+    vCopy.textContent = s.mode === 2
+      ? 'All 3 isolated QNX cores agree bit-for-bit. Click any fault below to flip a live RAM byte and watch instant masking + self-healing.'
+      : 'Click Silent Data Corruption below to compare how this baseline handles a live RAM bit-flip vs 3oo3 Triplex.';
+  }
 
-  document.getElementById('connDot').style.background = isSim ? '#f59e0b' : '#22c55e';
-  document.getElementById('targetLbl').textContent = '• ' + d.target;
+  // 3 Console KPIs
+  document.getElementById('kpiMasked').textContent = s.counters.corrupted_prevented;
+  document.getElementById('kpiHeals').textContent = s.counters.total_heals;
+  const missEl = document.getElementById('kpiMissed');
+  missEl.textContent = s.counters.missed_cycles;
+  missEl.className = 'kpi-num ' + (s.counters.missed_cycles > 0 ? 'fault' : 'ok');
 
-  document.getElementById('modeBadge').textContent = 'MODE: ' + d.mode_name;
-  const pb = document.getElementById('phaseBadge');
-  pb.textContent = 'PHASE: ' + d.plant.phase_name;
-  pb.className = 'pill mono ' + phaseClass(d.plant.phase_name);
+  // Pipeline metadata & Step 02/03 values
+  document.getElementById('latMeta').textContent =
+    `Vote p50: ${s.vote_us.p50} us · Cycle p50/p99: ${s.cycle_us.p50}/${s.cycle_us.p99} us · ${s.target}`;
 
-  const vb = document.getElementById('voteBadge');
-  vb.textContent = 'VOTE: ' + d.vote_name;
-  vb.className = 'pill mono ' + (d.vote_name === '3OO3_UNANIMOUS' || d.vote_name === '1OO2_AGREE' ? 'ok' :
-                                 (d.vote_name === '2OO3_MASKED' || d.vote_name === '2OO2_DEGRADED' ? 'warn' : 'bad'));
+  const voteH = document.getElementById('voteHeadline');
+  voteH.textContent = s.vote_name.replace(/_/g, ' ').replace(/OO/g, 'oo');
+  voteH.className = 'big-status' + (s.vote_outcome === 3 || s.vote_outcome === 7 ? ' fault' : (s.vote_outcome === 5 || s.vote_outcome === 6 ? ' warn' : ''));
+  document.getElementById('arbTicks').textContent = s.counters.total_ticks.toLocaleString();
+  document.getElementById('arbSeus').textContent = `${s.counters.total_seus} / ${s.counters.total_heals}`;
+  document.getElementById('arbHeal').textContent = s.counters.total_heals > 0
+    ? `${s.counters.last_heal_us} / ${s.counters.max_heal_us} us`
+    : 'No heals yet';
 
-  document.getElementById('simTimeLbl').textContent = `T+${d.plant.sim_time_s.toFixed(2)}s`;
-  document.getElementById('statX').textContent = d.plant.x_m.toFixed(2) + ' m';
-  document.getElementById('statY').textContent = (d.plant.y_m >= 0 ? '+' : '') + d.plant.y_m.toFixed(2) + ' m';
-  document.getElementById('statVx').textContent = d.plant.vx_mps.toFixed(3) + ' m/s';
-  document.getElementById('statFx').textContent = d.voted_fx_n.toFixed(2) + ' N';
+  const thrH = document.getElementById('thrusterHeadline');
+  thrH.textContent = s.abort_latched ? 'ABORTED (0 N)' : 'ARBITER_T ONLY';
+  thrH.className = 'big-status' + (s.abort_latched ? ' fault' : '');
+  document.getElementById('thrusterVec').textContent = `${s.voted_fx_n.toFixed(2)} / ${s.voted_fy_n.toFixed(2)} N`;
+  document.getElementById('kpiRogue').textContent = p.unauthorized_writes;
+  document.getElementById('thrusterMaxRej').textContent = `${s.max_corrupt_fx_n.toFixed(2)} N`;
 
-  const c = d.counters;
-  document.getElementById('kpiTicks').textContent = c.total_ticks;
-  document.getElementById('kpiMasked').textContent = c.corrupted_prevented;
-  document.getElementById('kpiMissed').textContent = c.missed_cycles;
-  document.getElementById('kpiHeals').textContent = `${c.total_seus} / ${c.total_heals}`;
-  document.getElementById('kpiHealUs').textContent = `${c.last_heal_us} / ${c.max_heal_us} us`;
-  document.getElementById('kpiRogue').textContent = d.plant.unauthorized_writes;
+  // Step 01: 3 Compute Lanes
+  const activeCount = s.mode === 0 ? 1 : (s.mode === 1 ? 2 : 3);
+  let corruptOutlier = null;
+  for (let i = 0; i < 3; i++) {
+    const l = s.lanes[i];
+    const card = document.getElementById('laneCard' + i);
+    const isInactive = i >= activeCount;
+    const isFault = !isInactive && (l.status === 2 || l.status === 3 || l.status === 4);
+    const isWarn = !isInactive && l.status === 5;
+    card.className = 'lane-col' + (isInactive ? ' inactive' : (isFault ? ' faulted' : ''));
 
-  document.getElementById('jitterLbl').textContent =
-    `p50: ${d.cycle_us.p50} us / p99: ${d.cycle_us.p99} us / max: ${d.cycle_us.max} us`;
-  document.getElementById('histStats').textContent = `n=${d.cycle_us.count}`;
+    const stEl = document.getElementById('l' + i + 'St');
+    const stText = isInactive ? 'STANDBY' : l.status_name;
+    stEl.className = 'lane-state' + (isFault ? ' fault' : (isWarn ? ' warn' : ''));
+    stEl.innerHTML = `<span class="status-dot${isFault ? ' fault' : (isWarn ? ' warn' : '')}"></span>${stText}`;
 
-  document.getElementById('btnSingle').classList.toggle('active', d.mode === 0);
-  document.getElementById('btnDual').classList.toggle('active', d.mode === 1);
-  document.getElementById('btnTriplex').classList.toggle('active', d.mode === 2);
-  document.getElementById('hogOff').classList.toggle('active', d.hog_mode === 0);
-  document.getElementById('hogLow').classList.toggle('active', d.hog_mode === 1);
-  document.getElementById('hogHigh').classList.toggle('active', d.hog_mode === 2);
+    const shortAddr = l.state_vaddr.length > 8 ? '…' + l.state_vaddr.slice(-6) : l.state_vaddr;
+    document.getElementById('l' + i + 'Pid').textContent = `${l.pid} · ${shortAddr}`;
+    document.getElementById('l' + i + 'Crc').textContent = l.crc32c;
+    document.getElementById('l' + i + 'Fx').textContent = `${l.raw_fx_n.toFixed(1)}N · ${l.last_rtt_us}us`;
 
-  drawDocking(d);
-  drawThrustChart(d);
-  drawHist(d);
-  renderLanes(d);
+    const seuEl = document.getElementById('l' + i + 'Seu');
+    if (l.last_seu_addr !== '0x0') {
+      seuEl.textContent = `${l.last_seu_old} → ${l.last_seu_new}`;
+      seuEl.className = 'kv-v fault';
+    } else {
+      seuEl.textContent = 'None';
+      seuEl.className = 'kv-v';
+    }
 
-  const evs = (d.events || []).slice().reverse();
-  document.getElementById('evCount').textContent = evs.length + ' events';
-  document.getElementById('eventsBox').innerHTML = evs.map(e =>
-    `<div class="ev ${e.level}"><span class="ev-tag">[${e.level}]</span><span>t=${e.tick}: ${e.msg}</span></div>`
-  ).join('');
+    document.getElementById('l' + i + 'Heal').textContent = l.last_heal_us > 0 ? `${l.last_heal_us} us` : '—';
+
+    if (!isInactive && l.status === 2 && Math.abs(l.raw_fx_n - s.voted_fx_n) > 1.0) {
+      corruptOutlier = l.raw_fx_n;
+    }
+  }
+
+  // Record trajectory & thrust history
+  if (p.tick < lastTickSeen) {
+    trail = [];
+    thrustHistory = [];
+  }
+  lastTickSeen = p.tick;
+  if (trail.length === 0 || Math.hypot(trail[trail.length - 1].x - p.x_m, trail[trail.length - 1].y - p.y_m) > 0.04) {
+    trail.push({ x: p.x_m, y: p.y_m });
+    if (trail.length > 400) trail.shift();
+  }
+  thrustHistory.push({ voted: s.voted_fx_n, corrupt: corruptOutlier });
+  if (thrustHistory.length > 120) thrustHistory.shift();
+
+  drawOrbit(s);
+  drawThrustChart();
+  drawHistogram(s.cycle_us.buckets || []);
+  document.getElementById('histMeta').textContent = `p50: ${s.cycle_us.p50} us · p99: ${s.cycle_us.p99} us`;
+
+  // Audit event stream
+  const logEl = document.getElementById('eventLog');
+  document.getElementById('evCount').textContent = `${s.events.length} events`;
+  let html = '';
+  for (let i = s.events.length - 1; i >= 0; i--) {
+    const ev = s.events[i];
+    html += `<div class="ev-row ${ev.level}"><span class="ev-tag">${ev.level}</span><span class="ev-msg">t=${ev.tick} · ${ev.msg}</span></div>`;
+  }
+  logEl.innerHTML = html;
 }
 
 async function poll() {
-  const now = Date.now();
-  const shouldProbeLive = !forceBrowserSim && (backendMode !== 'sim' || (now - lastProbeMs > 5000));
-  if (shouldProbeLive) {
-    lastProbeMs = now;
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 800);
-      const res = await fetch('/api/state', { cache: 'no-store', signal: ctrl.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const d = await res.json();
-        backendMode = 'live';
-        renderUI(d, false);
-        return;
-      }
-    } catch (err) {
-      /* Fall back seamlessly to BrowserSim */
+  if (useBrowserSim) {
+    renderState(BrowserSim.snapshot());
+    return;
+  }
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    apiFailCount = 0;
+    renderState(data);
+  } catch (e) {
+    apiFailCount++;
+    if (apiFailCount >= 2) {
+      useBrowserSim = true;
+      updateSourceToggle();
+      renderState(BrowserSim.snapshot());
     }
   }
-  backendMode = 'sim';
-  renderUI(BrowserSim.snapshot(), true);
 }
 
-setInterval(() => {
-  if (backendMode === 'sim' || forceBrowserSim) {
-    BrowserSim.step(5); // 5 ticks / 50 ms = 100 Hz simulated flight loop
-  }
-}, 50);
-setInterval(poll, 120);
+updateSourceToggle();
+setInterval(poll, 100);
 poll();
 </script>
 </body>

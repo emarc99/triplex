@@ -30,12 +30,12 @@ allow fault_t arbiter_t:channel connect;
 allow fault_t rcs_t:channel connect;
 
 # Process manager abilities (least privilege per role)
-allow rcs_t self:ability { pathspace };
-allow arbiter_t self:ability { spawn pathspace xprocess_query signal };
+allow rcs_t self:ability { pathspace public_channel };
+allow arbiter_t self:ability { spawn pathspace public_channel xprocess_query signal wait priority schedule timer settypeid:lane_t };
 allow lane_t self:ability { };
-allow web_t self:ability { };
+allow web_t self:ability { spawn settypeid:fault_t };
 allow fault_t self:ability { xprocess_debug };
 
-# Spawn transitions: arbiter_t may only spawn lane_t replicas; web_t may invoke fault_t
-allow arbiter_t lane_t:process spawn;
-allow web_t fault_t:process spawn;
+# Spawn type transitions: arbiter_t may only derive lane_t replicas; web_t may derive fault_t
+derive_type arbiter_t lane lane_t;
+derive_type web_t fault fault_t;

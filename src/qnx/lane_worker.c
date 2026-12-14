@@ -87,10 +87,6 @@ int main(int argc, char *argv[]) {
         SchedSet(0, 0, SCHED_FIFO, &sp);
     }
 
-    /* Zero-trust ability lockdown: lane needs no spawn, pathspace, or debug */
-    procmgr_ability(0,
-                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
-
     int coid = -1;
     for (int tries = 0; tries < 250 && g_running; tries++) {
         coid = name_open(TRIPLEX_LOCKSTEP_NAME, 0);
@@ -103,6 +99,13 @@ int main(int argc, char *argv[]) {
         munmap(page, 4096);
         return EXIT_FAILURE;
     }
+
+    /* Zero-trust ability lockdown AFTER attaching solely to the arbiter channel:
+     * once running in lockstep, the lane holds zero abilities (no spawn, no
+     * pathspace, no new channel connects, no debug).
+     */
+    procmgr_ability(0,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
 
     triplex_lane_msg_t msg;
     triplex_work_reply_t work;

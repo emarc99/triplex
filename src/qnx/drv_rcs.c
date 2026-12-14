@@ -12,8 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/dispatch.h>
 #include <sys/iofunc.h>
+#include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <sys/procmgr.h>
 #include <sys/resmgr.h>
@@ -51,21 +51,31 @@ static bool is_client_authorized_arbiter(resmgr_context_t *ctp, const rcs_thrust
         return false;
     }
 
-    if (g_secpol != NULL && g_arbiter_type_id != SECPOL_INVALID_TYPE) {
-        struct _client_info *cinfo = NULL;
-        if (iofunc_client_info_ext(ctp, 0, &cinfo,
-                                   _NTO_CLIENTINFO_GETGROUPS | _NTO_CLIENTINFO_GETTYPEID) != EOK ||
-            cinfo == NULL) {
-            return false;
+    if (g_secpol != NULL) {
+        if (g_arbiter_type_id == SECPOL_INVALID_TYPE) {
+            g_arbiter_type_id = secpol_get_type_id(g_secpol, "arbiter_t");
         }
-        bool ok = false;
-        if ((cinfo->flags & _NTO_CI_TYPE_ID) != 0U) {
-            uint32_t client_tid = *(const uint32_t *)(const void *)&cinfo->cred.grouplist[cinfo->cred.ngroups];
-            ok = (client_tid == g_arbiter_type_id);
-        }
-        iofunc_client_info_ext_free(&cinfo);
-        if (!ok) {
-            return false;
+        if (g_arbiter_type_id != SECPOL_INVALID_TYPE) {
+            struct _client_info *cinfo = NULL;
+            if (ConnectClientInfoExt(ctp->info.scoid, &cinfo,
+                                     _NTO_CLIENTINFO_GETGROUPS | _NTO_CLIENTINFO_GETTYPEID) != 0 ||
+                cinfo == NULL) {
+                return false;
+            }
+            bool type_ok = true;
+            /* When a binary security policy is active in procnto (--secpol=secure),
+             * _NTO_CI_TYPE_ID is set and we strictly require client_tid == arbiter_t.
+             * In --secpol=open generation mode, procnto leaves _NTO_CI_TYPE_ID clear
+             * and we fall through to exclusive arbiter token + PID enforcement below.
+             */
+            if ((cinfo->flags & _NTO_CI_TYPE_ID) != 0U) {
+                uint32_t client_tid = *(const uint32_t *)(const void *)&cinfo->cred.grouplist[cinfo->cred.ngroups];
+                type_ok = (client_tid == g_arbiter_type_id);
+            }
+            ClientInfoExtFree(&cinfo);
+            if (!type_ok) {
+                return false;
+            }
         }
     }
 

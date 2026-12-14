@@ -36,13 +36,13 @@ test: host
 qnx: $(QNX_DIR)/drv-rcs $(QNX_DIR)/triplex-lane $(QNX_DIR)/triplex-mgr $(QNX_DIR)/seu-ray $(QNX_DIR)/triplex-tui $(QNX_DIR)/triplex-web
 
 $(QNX_DIR)/drv-rcs: src/qnx/drv_rcs.c src/triplex_core.c include/triplex.h | $(QNX_DIR)
-	$(QCC) $(CFLAGS_QNX) src/qnx/drv_rcs.c src/triplex_core.c -o $@ -lm -lsecpol -lpthread
+	$(QCC) $(CFLAGS_QNX) src/qnx/drv_rcs.c src/triplex_core.c -o $@ -lm -lsecpol
 
 $(QNX_DIR)/triplex-lane: src/qnx/lane_worker.c src/triplex_core.c include/triplex.h | $(QNX_DIR)
 	$(QCC) $(CFLAGS_QNX) src/qnx/lane_worker.c src/triplex_core.c -o $@ -lm
 
 $(QNX_DIR)/triplex-mgr: src/qnx/triplex_mgr.c src/triplex_core.c include/triplex.h | $(QNX_DIR)
-	$(QCC) $(CFLAGS_QNX) src/qnx/triplex_mgr.c src/triplex_core.c -o $@ -lm -lsecpol -lpthread
+	$(QCC) $(CFLAGS_QNX) src/qnx/triplex_mgr.c src/triplex_core.c -o $@ -lm -lsecpol
 
 $(QNX_DIR)/seu-ray: src/qnx/seu_ray.c include/triplex.h | $(QNX_DIR)
 	$(QCC) $(CFLAGS_QNX) src/qnx/seu_ray.c -o $@

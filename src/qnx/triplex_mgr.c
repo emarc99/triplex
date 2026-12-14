@@ -15,8 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/dispatch.h>
 #include <sys/iofunc.h>
+#include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <sys/procmgr.h>
 #include <sys/resmgr.h>
@@ -127,16 +127,29 @@ static uint64_t query_lane_cpu_ns(pid_t pid) {
     return 0ULL;
 }
 
+static void reap_zombies_nonblocking(void) {
+    int st = 0;
+    while (waitpid(-1, &st, WNOHANG) > 0) {
+        /* Reap terminated lane replicas without blocking the 100 Hz arbiter */
+    }
+}
+
 static void kill_lane_if_alive(uint32_t id) {
+    /* If the lane is REPLY-blocked on our lockstep channel, unblock it with
+     * MsgError BEFORE SIGKILL so QNX Neutrino can deliver the fatal signal
+     * immediately without waiting for _PULSE_CODE_UNBLOCK handling.
+     */
+    if (g_lanes[id].parked_rcvid != 0) {
+        MsgError(g_lanes[id].parked_rcvid, ECANCELED);
+        g_lanes[id].parked_rcvid = 0;
+    }
     if (g_lanes[id].pid > 0) {
         kill(g_lanes[id].pid, SIGKILL);
-        int st = 0;
-        waitpid(g_lanes[id].pid, &st, 0);
         g_lanes[id].pid = 0;
     }
     g_lanes[id].active_scoid = -1;
-    g_lanes[id].parked_rcvid = 0;
     g_lanes[id].expecting_reply = false;
+    reap_zombies_nonblocking();
 }
 
 static int spawn_lane(uint32_t id) {
@@ -183,7 +196,8 @@ static void *hog_thread_fn(void *arg) {
             active_mode = next_mode;
             struct sched_param sp;
             memset(&sp, 0, sizeof(sp));
-            sp.sched_priority = (active_mode == HOG_HIGH) ? 63 : 10;
+            /* Keep LOW hog at prio 9 (below sshd prio 10, state prio 15, and arbiter prio 62) */
+            sp.sched_priority = (active_mode == HOG_HIGH) ? 63 : 9;
             SchedSet(0, 0, SCHED_FIFO, &sp);
         }
 
@@ -269,7 +283,8 @@ static int ctl_io_write(resmgr_context_t *ctp, io_write_t *msg, RESMGR_OCB_T *oc
     else if (strcmp(cmd, "hog low") == 0) g_pending_hog = HOG_LOW;
     else if (strcmp(cmd, "hog high") == 0) g_pending_hog = HOG_HIGH;
     else if (strncmp(cmd, "seu ", 4) == 0) {
-        snprintf(g_pending_seu_log, sizeof(g_pending_seu_log), "%s", cmd);
+        snprintf(g_pending_seu_log, sizeof(g_pending_seu_log), "%.*s",
+                 (int)(sizeof(g_pending_seu_log) - 1), cmd);
         g_has_pending_seu_log = true;
     }
     pthread_mutex_unlock(&g_snap_mtx);
@@ -476,12 +491,24 @@ int main(int argc, char *argv[]) {
     sp.sched_priority = TRIPLEX_ARBITER_PRIO;
     SchedSet(0, 0, SCHED_FIFO, &sp);
 
-    /* Retain exact minimum abilities (including PROCMGR_AID_XPROCESS_QUERY for ClockId) */
+    /* Retain exact minimum runtime abilities (including PROCMGR_AID_XPROCESS_QUERY
+     * for ClockId(pid, 1), PROCMGR_AID_PUBLIC_CHANNEL for name_attach/resmgr, and
+     * PROCMGR_AID_PRIORITY/SCHEDULE for worker threads), then lock all others.
+     */
     procmgr_ability(0,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SPAWN,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PATHSPACE,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PUBLIC_CHANNEL,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_CHANNEL_CONNECT,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_CONNECTION,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_XPROCESS_QUERY,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SIGNAL,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_WAIT,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PRIORITY,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SCHEDULE,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_TIMER,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PROT_EXEC,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_MAP_FIXED,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY  | PROCMGR_AOP_LOCK | PROCMGR_AID_EOL);
 
     int fd_sensors = open_retry(TRIPLEX_DEV_SENSORS, O_RDONLY);
@@ -525,7 +552,7 @@ int main(int argc, char *argv[]) {
     struct itimerspec it;
     memset(&it, 0, sizeof(it));
     it.it_value.tv_sec = 0;
-    it.it_value.tv_nsec = 20000000L; /* 20 ms initial settle */
+    it.it_value.tv_nsec = 150000000L; /* 150 ms initial settle for 3 lane spawns */
     it.it_interval.tv_sec = 0;
     it.it_interval.tv_nsec = 10000000L; /* 10 ms = 100 Hz */
     timer_settime(timer_id, 0, &it, NULL);
@@ -544,17 +571,17 @@ int main(int argc, char *argv[]) {
         }
 
         if (rcvid == 0) {
+            if (rx.pulse.code == _PULSE_CODE_UNBLOCK) {
+                MsgError(rx.pulse.value.sival_int, EINTR);
+                continue;
+            }
             if (rx.pulse.code == _PULSE_CODE_DISCONNECT) {
                 int lid = find_lane_by_scoid(rx.pulse.scoid);
                 ConnectDetach(rx.pulse.scoid);
                 if (lid >= 0) {
                     g_lanes[lid].active_scoid = -1;
                     g_lanes[lid].parked_rcvid = 0;
-                    int st = 0;
-                    if (g_lanes[lid].pid > 0) {
-                        waitpid(g_lanes[lid].pid, &st, WNOHANG);
-                        g_lanes[lid].pid = 0;
-                    }
+                    g_lanes[lid].pid = 0;
                     g_telem.lanes[lid].status = LANE_CRASHED_SIGSEGV;
                     if (g_telem.mode == TRIPLEX_MODE_TRIPLEX_2OO3 && !g_lanes[lid].respawning) {
                         g_lanes[lid].fault_start_cyc = ClockCycles();
@@ -564,6 +591,7 @@ int main(int argc, char *argv[]) {
                         spawn_lane((uint32_t)lid);
                     }
                 }
+                reap_zombies_nonblocking();
                 continue;
             }
 
@@ -572,6 +600,7 @@ int main(int argc, char *argv[]) {
             }
 
             /* === 100 Hz Control Cycle === */
+            reap_zombies_nonblocking();
             uint64_t now_cyc = ClockCycles();
             if (last_tick_cyc != 0ULL) {
                 uint64_t cyc_us = cycles_to_us(now_cyc - last_tick_cyc, cps);
@@ -611,7 +640,7 @@ int main(int argc, char *argv[]) {
                     wrep.expected_tick = sensor.tick + 1U;
                     wrep.sensor        = sensor;
                     wrep.has_scrub     = g_lanes[i].pending_scrub ? 1U : 0U;
-                    wrep.scrub         = g_lanes[i].scrub_buf;
+                    wrep.scrub         = g_lanes[i].pending_scrub ? g_last_good_scrub : g_lanes[i].scrub_buf;
 
                     int trcv = g_lanes[i].parked_rcvid;
                     g_lanes[i].parked_rcvid = 0;
@@ -652,7 +681,9 @@ int main(int argc, char *argv[]) {
                     break;
                 }
                 if (ircv == 0) {
-                    if (irx.pulse.code == _PULSE_CODE_DISCONNECT) {
+                    if (irx.pulse.code == _PULSE_CODE_UNBLOCK) {
+                        MsgError(irx.pulse.value.sival_int, EINTR);
+                    } else if (irx.pulse.code == _PULSE_CODE_DISCONNECT) {
                         int lid = find_lane_by_scoid(irx.pulse.scoid);
                         ConnectDetach(irx.pulse.scoid);
                         if (lid >= 0) {
@@ -662,12 +693,9 @@ int main(int argc, char *argv[]) {
                             replies[lid].crashed = true;
                             collected_mask |= (1U << lid);
                             g_telem.lanes[lid].status = LANE_CRASHED_SIGSEGV;
-                            if (g_lanes[lid].pid > 0) {
-                                int st = 0;
-                                waitpid(g_lanes[lid].pid, &st, WNOHANG);
-                                g_lanes[lid].pid = 0;
-                            }
+                            g_lanes[lid].pid = 0;
                         }
+                        reap_zombies_nonblocking();
                     }
                     continue;
                 }
@@ -686,6 +714,10 @@ int main(int argc, char *argv[]) {
                     MsgError(ircv, EINVAL);
                     continue;
                 }
+                if (g_lanes[lid].pid > 0 && (pid_t)irx.lane.pid != g_lanes[lid].pid) {
+                    MsgError(ircv, ECANCELED);
+                    continue;
+                }
 
                 g_lanes[lid].active_scoid = irinfo.scoid;
                 g_lanes[lid].parked_rcvid = ircv;
@@ -695,6 +727,7 @@ int main(int argc, char *argv[]) {
                 g_telem.lanes[lid].cpu_ns      = irx.lane.cpu_ns;
 
                 if (irx.lane.subtype == TRIPLEX_MSG_READY) {
+                    g_lanes[lid].prev_cpu_ns = irx.lane.cpu_ns;
                     if (g_lanes[lid].respawning) {
                         uint64_t h_us = cycles_to_us(ClockCycles() - g_lanes[lid].fault_start_cyc, cps);
                         g_lanes[lid].respawning = false;
@@ -745,7 +778,7 @@ int main(int argc, char *argv[]) {
                     g_telem.lanes[i].status = LANE_HANG_SEFI;
                     char msg[128];
                     snprintf(msg, sizeof(msg),
-                             "Lane %u timed out >2 ms (ClockId CPU burn=%llu us, SCHED_SPORADIC capped)",
+                             "Lane %u timed out >5 ms (ClockId CPU burn=%llu us, SCHED_SPORADIC capped)",
                              i, (unsigned long long)delta_us);
                     triplex_log_event(&g_telem, monotonic_ms(), "FAULT", msg);
                 } else if (replies[i].valid) {
@@ -865,12 +898,17 @@ int main(int argc, char *argv[]) {
             MsgError(rcvid, EINVAL);
             continue;
         }
+        if (g_lanes[lid].pid > 0 && (pid_t)rx.lane.pid != g_lanes[lid].pid) {
+            MsgError(rcvid, ECANCELED);
+            continue;
+        }
         g_lanes[lid].active_scoid = rinfo.scoid;
         g_lanes[lid].parked_rcvid = rcvid;
         g_lanes[lid].pid          = (pid_t)rx.lane.pid;
         g_telem.lanes[lid].pid         = rx.lane.pid;
         g_telem.lanes[lid].state_vaddr = rx.lane.state_vaddr;
         g_telem.lanes[lid].cpu_ns      = rx.lane.cpu_ns;
+        g_lanes[lid].prev_cpu_ns       = rx.lane.cpu_ns;
         if (g_lanes[lid].respawning) {
             uint64_t h_us = cycles_to_us(ClockCycles() - g_lanes[lid].fault_start_cyc, cps);
             g_lanes[lid].respawning = false;

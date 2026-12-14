@@ -46,7 +46,7 @@ extern "C" {
 #define TRIPLEX_ARBITER_PRIO            62
 #define TRIPLEX_RCS_PRIO                60
 #define TRIPLEX_STATE_PRIO              15
-#define TRIPLEX_LANE_TIMEOUT_NS         2000000LL  /* 2.0 ms MsgReceive timeout */
+#define TRIPLEX_LANE_TIMEOUT_NS         5000000LL  /* 5.0 ms MsgReceive timeout */
 
 /* Real RAM bit-flip (SEU) byte offsets inside triplex_lane_state_t */
 #define TRIPLEX_SEU_OFF_INTEG_EXP       0x27U

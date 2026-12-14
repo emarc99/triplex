@@ -42,7 +42,7 @@ Commercial NewSpace vehicles are moving from \$200,000 rad-hard `RAD750` CPUs to
 | Offset | Field | SEU Mode (`seu-ray`) | Real Effect Without `Triplex` | Triplex `3oo3` Response |
 |---|---|---|---|---|
 | `+0x27` | `integ_x` (IEEE-754 exp MSB) | `XOR 0x40` (`sdc`) | `+50.0 N` silent hard-over while alive | `CRC-32C` mismatch -> `2oo3` masked in 1 cycle -> respawn & scrub |
-| `+0x3B` | `filter_iters` (`4` -> `0x40000004`) | `XOR 0x40` (`sefi`) | 1B+ loop iterations burn CPU & hang | `SCHED_SPORADIC` demotes `55->12` at 1.5 ms; `ClockId()` audits burn; `2 ms` `TimerTimeout` -> `2oo2` & scrub |
+| `+0x3B` | `filter_iters` (`4` -> `0x40000004`) | `XOR 0x40` (`sefi`) | 1B+ loop iterations burn CPU & hang | `SCHED_SPORADIC` demotes `55->12` at 1.5 ms; `ClockId()` audits burn; `TimerTimeout` -> `2oo2` & scrub |
 | `+0x35` | `guard_ptr` (bit 47) | `XOR 0x80` (`crash`) | Non-canonical pointer -> hardware `SIGSEGV` | `_PULSE_CODE_DISCONNECT` pulse -> `2oo2` masked -> respawn & scrub |
 
 Because QNX executes PIE binaries under ASLR, `guard_ptr` points to a different virtual address in each process. `triplex_canonical_crc()` computes Castagnoli `CRC-32C` (`0x82F63B78`) strictly over the 56-byte deterministic physical state plus quantized millinewton thrust, excluding `guard_ptr`, and re-binds `guard_ptr` locally during `TRIPLEX_WORK_SCRUB`.
@@ -54,8 +54,8 @@ Because QNX executes PIE binaries under ASLR, `guard_ptr` points to a different 
 | QNX 8.0 Mechanism | File | Exact Symbols / Usage |
 |---|---|---|
 | Resource Manager & Security Policy Attach | [src/qnx/drv_rcs.c](src/qnx/drv_rcs.c), [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c) | `secpol_open()`, `secpol_resmgr_attach()` (with `resmgr_attach()` fallback), `iofunc_func_init()`, `MsgReply(..., _RESMGR_NOREPLY)` |
-| Client Policy Type Verification | [src/qnx/drv_rcs.c](src/qnx/drv_rcs.c) | `secpol_get_type_id(..., "arbiter_t")`, `iofunc_client_info_ext(..., _NTO_CLIENTINFO_GETGROUPS \| _NTO_CLIENTINFO_GETTYPEID)`, rejects rogue `/dev/rcs/thruster` writes with `EPERM` |
-| Native Lockstep IPC & Pulses | [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c), [src/qnx/lane_worker.c](src/qnx/lane_worker.c) | `name_attach()`, `name_open()`, `MsgSend()`, `MsgReply()` simultaneous 3-core fan-out, `MsgReceive()`, `_PULSE_CODE_DISCONNECT`, `ConnectDetach()` |
+| Client Policy Type Verification | [src/qnx/drv_rcs.c](src/qnx/drv_rcs.c) | `secpol_get_type_id(..., "arbiter_t")`, `ConnectClientInfoExt(..., _NTO_CLIENTINFO_GETGROUPS \| _NTO_CLIENTINFO_GETTYPEID)`, `on -T rcs_t/arbiter_t/web_t`, rejects rogue `/dev/rcs/thruster` writes with `EPERM` |
+| Native Lockstep IPC & Pulses | [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c), [src/qnx/lane_worker.c](src/qnx/lane_worker.c) | `name_attach()`, `name_open()`, `MsgSend()`, `MsgReply()` simultaneous 3-core fan-out, `MsgReceive()`, `_PULSE_CODE_UNBLOCK`, `_PULSE_CODE_DISCONNECT`, `ConnectDetach()` |
 | Post-APS 8.0 CPU Containment | [src/qnx/lane_worker.c](src/qnx/lane_worker.c), [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c) | `SchedSet(0, 0, SCHED_SPORADIC, &sp)` (`1.5 ms` budget / `10 ms` period, `55 -> 12`), `ClockId(pid, 1)` + `clock_gettime()`, `TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, ...)` |
 | Multi-Core Pinning & Cycle Timing | [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c), [src/qnx/lane_worker.c](src/qnx/lane_worker.c) | `ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)mask)`, `timer_create(CLOCK_MONOTONIC, ...)`, `ClockCycles()`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec` |
 | Least-Privilege Capabilities & Policy | [image/policy.txt](image/policy.txt), [src/qnx/*.c](src/qnx/triplex_mgr.c) | `procmgr_ability(..., PROCMGR_AID_XPROCESS_QUERY, PROCMGR_AID_EOL)`, `rcs_t`/`arbiter_t`/`lane_t`/`fault_t`/`web_t` policy |
@@ -88,17 +88,20 @@ Run the interactive multi-process Mission Control demo locally:
 2. Build QNX binaries and package the 4-vCPU `mkqnximage` VM:
    ```bash
    ./image/build_and_boot_vm.sh
+   # Bridged networking (if virbr0 exists):
    cd ~/triplex-vm && mkqnximage --run
+   # Or zero-bridge user-mode QEMU (works on WSL2 out of the box):
+   cd ~/triplex-vm && qemu-system-x86_64 -smp 4 --enable-kvm --cpu host -m 1G \
+     -drive file=output/disk-qemu.vmdk,if=ide,id=drv0 \
+     -netdev user,id=net0,hostfwd=tcp::2222-:22,hostfwd=tcp::8080-:8080 \
+     -device virtio-net-pci,netdev=net0 \
+     -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
+     -kernel output/ifs.bin -nographic
    ```
-3. Port-forward the Mission Control web UI from another terminal:
-   ```bash
-   VM_IP=$(cd ~/triplex-vm && mkqnximage --getip)
-   ssh -L 8080:$VM_IP:8080 root@$VM_IP
-   # Open http://localhost:8080
-   ```
+3. Open `http://localhost:8080` in your browser (or `ssh -p 2222 root@127.0.0.1 /system/bin/triplex-tui`).
 4. Capture full QNX 8.0 metrics & `.kev` kernel trace:
    ```bash
-   ./evidence/run_qnx_campaign.sh $VM_IP
+   ./evidence/run_qnx_campaign.sh 127.0.0.1 2222
    ```
 
 ### 3. Zero-Build Cloud Preview (Vercel / GitHub Pages)
@@ -107,9 +110,23 @@ Run the interactive multi-process Mission Control demo locally:
 
 ---
 
+## Verified QNX SDP 8.0 Target Results (`QEMU x86_64` KVM, 4 vCPUs)
+
+Captured live on **`QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64`** (`procnto-smp-instr` 2.8.0, 4 vCPUs KVM) — full report and raw artifacts in [docs/QNX_TARGET_RESULTS.md](docs/QNX_TARGET_RESULTS.md) and [docs/artifacts/storm.kev](docs/artifacts/storm.kev):
+
+| Scenario (Live QNX 8.0 Target) | Outcome | Range `x` (m) | Velocity `vx` (m/s) | Real `/proc/<pid>/as` SEUs | Self-Heals | Missed Cycles |
+|---|---|---:|---:|---:|---:|---:|
+| 1. Nominal `3oo3` | **`DOCKED`** (`32.04 s`) | `0.0998` | `-0.0448` | `0` | `0` | **`0`** |
+| 2. `1-Lane` + 1 SDC Flip (`0xbf -> 0xff`) | **`COLLISION`** (`15.57 s`) | `0.0842` | **`-2.2065`** | `1` | `0` | `0` |
+| 3. `1oo2 Dual` + 1 SDC Flip (`0xbf -> 0xff`) | **`COLLISION`** (`1OO2_ABORT`) | `0.0948` | `-0.6113` | `1` | `0` | `0` |
+| 4. `3oo3 Triplex` + 24-Hit SAA Storm + `tracelogger` | **`DOCKED`** (`32.04 s`) | **`0.0998`** | **`-0.0448`** | **`24/24`** | **`25`** (`5.45–16.98 ms`) | **`0`** |
+
+- **Kernel Trace Proof (`docs/artifacts/storm.kev`, 7.0 MB, 437,295 events):** Confirmed `26` unique `triplex-lane` PIDs across the 6 s storm, SMP pinning (`triplex-mgr` 6,079 runs on CPU 0; `triplex-lane` across CPUs 1/2/3), `23` `SCHED_SET` (`SCHED_SPORADIC` prio 55) calls, `18` `CLOCK_ID` (`ClockId(pid, 1)`) calls, and `20` QNX `dumper` `#GP -> SIGSEGV` core events.
+- **Security Enforcement (`/dev/rcs/thruster`):** `on -T rcs_t` (`type_id=26`) + `on -T arbiter_t` (`type_id=27`); `/system/bin/seu-ray rogue` rejected with `errno=1 (Operation not permitted)`.
+
 ## Verified Host POSIX Multi-Process Test Results (WSL2 Ubuntu 24.04)
 
-> **Note:** The measurements below were captured on the **Host POSIX Multi-Process Verification harness** (`make test`, real forked child processes + real `/proc/<pid>/mem` bit-flips). Run `./evidence/run_qnx_campaign.sh <vm-ip>` to generate live QNX SDP 8.0 QEMU measurements in `docs/QNX_TARGET_RESULTS.md`.
+> **Note:** The secondary measurements below were captured on the **Host POSIX Multi-Process Verification harness** (`make test`, real forked child processes + real `/proc/<pid>/mem` bit-flips) so anyone without a QNX SDP installation can still verify the deterministic core and bit-flip invariants locally.
 
 - **ABI & CRC-32C Check:** `sizeof(triplex_lane_state_t) == 64`, `triplex_crc32c("123456789", 9) == 0xE3069283`, ASLR pointer invariance verified.
 - **Direct `/proc/<pid>/mem` Fault Proofs:**

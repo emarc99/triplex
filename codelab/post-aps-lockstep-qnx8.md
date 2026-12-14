@@ -92,17 +92,17 @@ sp.sched_ss_repl_period.tv_nsec = 10000000L; /* 10.0 ms replenishment */
 SchedSet(0, 0, SCHED_SPORADIC, &sp);
 ```
 
-On the arbiter side (running on CPU 0 at `SCHED_FIFO` priority 62), arm `MsgReceive()` with an atomic kernel timeout (`2.0 ms`):
+On the arbiter side (running on CPU 0 at `SCHED_FIFO` priority 62), arm `MsgReceive()` with an atomic kernel timeout (`5.0 ms` under nested KVM; `2.0 ms` on bare metal):
 
 ```c
 struct sigevent unblock_ev;
 SIGEV_UNBLOCK_INIT(&unblock_ev);
-uint64_t rem_ns = 2000000ULL;
+uint64_t rem_ns = 5000000ULL;
 TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, &unblock_ev, &rem_ns, NULL);
 int rcvid = MsgReceive(attach->chid, &rx, sizeof(rx), &rinfo);
 ```
 
-When a replica spins past 1.5 ms, the QNX kernel drops it to priority 12; when 2.0 ms expires, `MsgReceive()` unblocks with `ETIMEDOUT`. The arbiter then measures the exact cross-process CPU time consumed using `ClockId()`:
+When a replica spins past 1.5 ms, the QNX kernel drops it to priority 12; when the receive timeout expires, `MsgReceive()` unblocks with `ETIMEDOUT`. The arbiter then measures the exact cross-process CPU time consumed using `ClockId()`:
 
 ```c
 int cid = ClockId(lane_pid, 1); /* Requires PROCMGR_AID_XPROCESS_QUERY */
@@ -147,8 +147,9 @@ Because QNX executes PIE binaries under ASLR, pointer fields inside a process st
 
 When 2 lanes match and 1 diverges, hangs, or dies:
 1. The arbiter immediately outputs the 2-of-3 majority command (`0` missed cycles, `0` corrupted outputs).
-2. It kills the corrupted replica (`SIGKILL` + `waitpid`), respawns a clean binary via `posix_spawn()`, and attaches the 56-byte unanimous checkpoint to the replacement's first `MsgReply()` (`has_scrub = 1`).
-3. The replacement restores its local `guard_ptr` and rejoins `3oo3` lockstep on the next 10 ms cycle.
+2. **Avoid the QNX `REPLY`-blocked `SIGKILL` deadlock:** On QNX Neutrino, a replica that is `REPLY`-blocked inside `MsgSend()` on a server channel will NOT terminate on `kill(pid, SIGKILL)` until the server handles `_PULSE_CODE_UNBLOCK` or replies/errors the `rcvid`. Calling blocking `waitpid(pid, &st, 0)` right after `kill()` deadlocks the arbiter! Instead, call `MsgError(parked_rcvid, ECANCELED)` **before** `kill(pid, SIGKILL)`, handle `_PULSE_CODE_UNBLOCK` with `MsgError(pulse.value.sival_int, EINTR)` in `MsgReceive()`, and reap exited replicas non-blockingly via `waitpid(-1, &st, WNOHANG)`.
+3. Spawn a clean binary via `posix_spawn()`, reject any late message from stale PIDs (`irx.lane.pid != g_lanes[lid].pid`), and attach the latest 56-byte unanimous checkpoint (`g_last_good_scrub`) to the replacement's first `MsgReply()` (`has_scrub = 1`).
+4. The replacement restores its local `guard_ptr` and rejoins `3oo3` lockstep on the next 10 ms cycle.
 
 ---
 
@@ -159,14 +160,14 @@ Verify lockstep wakeups, `SCHED_SPORADIC` priority drops, and `_PULSE_CODE_DISCO
 
 ```sh
 tracelogger -s 6 -f /data/triplex/storm.kev &
-/usr/bin/seu-ray storm 24 150
+/system/bin/seu-ray storm 24 180
 wait
 ```
 
-Copy `/data/triplex/storm.kev` back to your host (`scp root@<ip>:/data/triplex/storm.kev .`) and open it in **VS Code QNX Toolkit -> System Profiler** (or run `traceprinter -f storm.kev`) to inspect:
-- Simultaneous `MSG_REPLY` unblocks across CPUs 1, 2, and 3 every 10 ms.
-- `SCHED_SPORADIC` priority demotion from `55 -> 12` at 1.5 ms during a `sefi` injection.
-- `PROCMGR_PROCESS_DESTROY` -> `PROCMGR_PROCESS_CREATE` respawn gap inside ~10 ms while the arbiter thread on CPU 0 maintains steady 100 Hz ticks.
+Copy `/data/triplex/storm.kev` back to your host (`scp -P 2222 root@127.0.0.1:/data/triplex/storm.kev .`) and open it in **VS Code QNX Toolkit -> System Profiler** (or run `traceprinter -f storm.kev`) to inspect:
+- Simultaneous `MSG_REPLY` unblocks across CPUs 1, 2, and 3 every 10 ms (verified on QNX 8.0: `triplex-mgr` 6,079 runs on CPU 0; `triplex-lane` distributed across CPUs 1, 2, 3).
+- `SCHED_SET` (`SCHED_SPORADIC` prio `55 -> 12`) budget enforcement and `CLOCK_ID` (`ClockId(pid, 1)`) CPU audits during `sefi` injections.
+- `PROCCREATE_NAME` respawn cycles (`5.45–16.98 ms` heal latency, `0` missed 100 Hz cycles across all 24 storm hits — see `docs/QNX_TARGET_RESULTS.md`).
 
 ---
 
@@ -174,6 +175,6 @@ Copy `/data/triplex/storm.kev` back to your host (`scp root@<ip>:/data/triplex/s
 Duration: 0:02:00
 
 The complete **Triplex** reference project extends this codelab pattern into a 2D Clohessy-Wiltshire orbital docking flight computer with:
-- A zero-trust `/dev/rcs/thruster` resource manager enforcing `secpol_resmgr_attach()` + `iofunc_client_info_ext(_NTO_CLIENTINFO_GETTYPEID)` so compromised lanes cannot bypass the voter.
-- Side-by-side comparison proving why `1-Lane` and `1oo2 Dual` both fail under a single RAM exponent flip while `3oo3 Triplex` soft-docks through a 24-hit radiation storm.
+- A zero-trust `/dev/rcs/thruster` resource manager enforcing `secpol_resmgr_attach()` + `ConnectClientInfoExt(..., _NTO_CLIENTINFO_GETGROUPS | _NTO_CLIENTINFO_GETTYPEID)` so compromised lanes cannot bypass the voter.
+- Side-by-side comparison proving why `1-Lane` and `1oo2 Dual` both fail under a single RAM exponent flip while `3oo3 Triplex` soft-docks through a 24-hit radiation storm (`x = 0.0998 m`, `vx = -0.0448 m/s`, identical to nominal).
 - Real-time terminal HUD (`triplex-tui`) and HTML5 Canvas Mission Control dashboard (`triplex-web`).

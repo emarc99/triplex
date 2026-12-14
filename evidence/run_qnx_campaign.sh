@@ -11,15 +11,22 @@ OUT_DIR="$REPO_DIR/docs/artifacts"
 REPORT="$REPO_DIR/docs/QNX_TARGET_RESULTS.md"
 
 VM_IP="${1:-}"
+SSH_PORT="${QNX_SSH_PORT:-22}"
 if [ -z "$VM_IP" ] && [ -d "$VM_DIR" ]; then
     VM_IP="$(cd "$VM_DIR" && mkqnximage --getip 2>/dev/null | tr -d '\r\n' || true)"
 fi
 if [ -z "$VM_IP" ]; then
-    echo "Usage: $0 <qnx-vm-ip>" >&2
+    echo "Usage: $0 <qnx-vm-ip> [ssh-port]" >&2
     exit 1
 fi
+if [ -n "${2:-}" ]; then
+    SSH_PORT="$2"
+elif [ "$VM_IP" = "127.0.0.1" ] || [ "$VM_IP" = "localhost" ]; then
+    SSH_PORT="${QNX_SSH_PORT:-2222}"
+fi
 
-SSH_OPTS=(-o StrictHostKeyChecking=no -o ConnectTimeout=5)
+SSH_OPTS=(-o StrictHostKeyChecking=no -o ConnectTimeout=5 -p "$SSH_PORT")
+SCP_OPTS=(-o StrictHostKeyChecking=no -o ConnectTimeout=5 -P "$SSH_PORT")
 qnx_ssh() { ssh "${SSH_OPTS[@]}" "root@$VM_IP" "$@"; }
 
 mkdir -p "$OUT_DIR"
@@ -28,34 +35,44 @@ echo "[evidence] Target VM IP: $VM_IP"
 UNAME_STR="$(qnx_ssh 'uname -a')"
 PIDIN_INFO="$(qnx_ssh 'pidin info')"
 
+wait_terminal() {
+    local max_s="${1:-55}"
+    for ((t=0; t<max_s; t++)); do
+        if qnx_ssh 'cat /dev/triplex/state' | grep -q '"phase":[12]'; then
+            return 0
+        fi
+        sleep 1
+    done
+}
+
 echo "[evidence] Scenario 1: Nominal 3oo3 docking..."
 qnx_ssh 'echo "mode triplex" > /dev/triplex/ctl'
-sleep 34
+wait_terminal 55
 qnx_ssh 'cat /dev/triplex/state' > "$OUT_DIR/s1_nominal.json"
 
 echo "[evidence] Scenario 2: 1-Lane + real /proc/<pid>/as SDC bit-flip..."
-qnx_ssh 'echo "mode single" > /dev/triplex/ctl; sleep 2; /usr/bin/seu-ray sdc 0; sleep 10'
+qnx_ssh 'echo "mode single" > /dev/triplex/ctl; sleep 2; /system/bin/seu-ray sdc 0'
+wait_terminal 35
 qnx_ssh 'cat /dev/triplex/state' > "$OUT_DIR/s2_single_fail.json"
 
 echo "[evidence] Scenario 3: 1oo2 Dual + real /proc/<pid>/as SDC bit-flip..."
-qnx_ssh 'echo "mode dual" > /dev/triplex/ctl; sleep 2; /usr/bin/seu-ray sdc 1; sleep 10'
+qnx_ssh 'echo "mode dual" > /dev/triplex/ctl; sleep 2; /system/bin/seu-ray sdc 1'
+wait_terminal 45
 qnx_ssh 'cat /dev/triplex/state' > "$OUT_DIR/s3_dual_abort.json"
 
 echo "[evidence] Scenario 4: 3oo3 Triplex 24-hit SAA Radiation Storm + tracelogger (.kev)..."
 qnx_ssh 'echo "mode triplex" > /dev/triplex/ctl; sleep 1'
-qnx_ssh 'tracelogger -s 6 -f /data/triplex/storm.kev & TL_PID=$!; /usr/bin/seu-ray storm 24 150; wait $TL_PID || true' \
+qnx_ssh 'tracelogger -s 6 -f /data/triplex/storm.kev & TL_PID=$!; /system/bin/seu-ray storm 24 180; wait $TL_PID || true' \
     | tee "$OUT_DIR/s4_storm_console.log"
-sleep 30
+wait_terminal 55
 qnx_ssh 'cat /dev/triplex/state' > "$OUT_DIR/s4_triplex_storm.json"
-scp "${SSH_OPTS[@]}" "root@$VM_IP:/data/triplex/storm.kev" "$OUT_DIR/storm.kev" || true
+scp "${SCP_OPTS[@]}" "root@$VM_IP:/data/triplex/storm.kev" "$OUT_DIR/storm.kev" || true
 
-echo "[evidence] Scenario 5: Rogue thruster write & CPU 0 Hog prio 10 vs 63 contrast..."
-ROGUE_OUT="$(qnx_ssh '/usr/bin/seu-ray rogue')"
-qnx_ssh 'echo "hog low" > /dev/triplex/ctl; sleep 8'
-qnx_ssh 'cat /dev/triplex/state' > "$OUT_DIR/s5_hog_low.json"
-qnx_ssh 'echo "hog high" > /dev/triplex/ctl; sleep 8'
-qnx_ssh 'cat /dev/triplex/state' > "$OUT_DIR/s5_hog_high.json"
-qnx_ssh 'echo "hog off" > /dev/triplex/ctl'
+echo "[evidence] Scenario 5: Rogue thruster write & CPU 0 Hog prio 9 vs 63 contrast..."
+ROGUE_OUT="$(qnx_ssh '/system/bin/seu-ray rogue')"
+qnx_ssh 'echo "hog off" > /dev/triplex/ctl; sleep 0.3; echo "hog low" > /dev/triplex/ctl; sleep 10; cat /dev/triplex/state' > "$OUT_DIR/s5_hog_low.json"
+qnx_ssh 'echo "hog off" > /dev/triplex/ctl; sleep 0.3; echo "hog high" > /dev/triplex/ctl; sleep 10; cat /dev/triplex/state' > "$OUT_DIR/s5_hog_high.json"
+qnx_ssh 'echo "hog off" > /dev/triplex/ctl; echo "mode triplex" > /dev/triplex/ctl'
 
 python3 - "$OUT_DIR" "$REPORT" "$UNAME_STR" "$ROGUE_OUT" <<'PYEOF'
 import json, sys, pathlib

@@ -165,9 +165,9 @@ wait
 ```
 
 Copy `/data/triplex/storm.kev` back to your host (`scp -P 2222 root@127.0.0.1:/data/triplex/storm.kev .`) and open it in **VS Code QNX Toolkit -> System Profiler** (or run `traceprinter -f storm.kev`) to inspect:
-- Simultaneous `MSG_REPLY` unblocks across CPUs 1, 2, and 3 every 10 ms (verified on QNX 8.0: `triplex-mgr` 6,079 runs on CPU 0; `triplex-lane` distributed across CPUs 1, 2, 3).
+- Simultaneous `MSG_REPLY` unblocks across CPUs 1, 2, and 3 every 10 ms (verified on QNX 8.0: `triplex-mgr` 5,361 runs on CPU 0; `triplex-lane` distributed across CPUs 1, 2, 3).
 - `SCHED_SET` (`SCHED_SPORADIC` prio `55 -> 12`) budget enforcement and `CLOCK_ID` (`ClockId(pid, 1)`) CPU audits during `sefi` injections.
-- `PROCCREATE_NAME` respawn cycles (`5.45–16.98 ms` heal latency, `0` missed 100 Hz cycles across all 24 storm hits — see `docs/QNX_TARGET_RESULTS.md`).
+- `PROCCREATE_NAME` respawn cycles (`1.62–5.43 ms` heal latency, `0` missed 100 Hz cycles across all 24 storm hits — see `docs/QNX_TARGET_RESULTS.md`).
 
 ![QNX SDP 8.0 4-Core Kernel Trace Timeline](../docs/kernel_trace_storm.svg)
 

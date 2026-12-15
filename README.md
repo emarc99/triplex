@@ -119,11 +119,11 @@ Captured live on **`QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64`** (`pr
 | Scenario (Live QNX 8.0 Target) | Outcome | Range `x` (m) | Velocity `vx` (m/s) | Real `/proc/<pid>/as` SEUs | Self-Heals | Missed Cycles |
 |---|---|---:|---:|---:|---:|---:|
 | 1. Nominal `3oo3` | **`DOCKED`** (`32.04 s`) | `0.0998` | `-0.0448` | `0` | `0` | **`0`** |
-| 2. `1-Lane` + 1 SDC Flip (`0xbf -> 0xff`) | **`COLLISION`** (`15.57 s`) | `0.0842` | **`-2.2065`** | `1` | `0` | `0` |
-| 3. `1oo2 Dual` + 1 SDC Flip (`0xbf -> 0xff`) | **`COLLISION`** (`1OO2_ABORT`) | `0.0948` | `-0.6113` | `1` | `0` | `0` |
-| 4. `3oo3 Triplex` + 24-Hit SAA Storm + `tracelogger` | **`DOCKED`** (`32.04 s`) | **`0.0998`** | **`-0.0448`** | **`24/24`** | **`25`** (`5.45–16.98 ms`) | **`0`** |
+| 2. `1-Lane` + 1 SDC Flip (`0xbf -> 0xff`) | **`COLLISION`** (`15.57 s`) | `0.0969` | **`-2.2053`** | `1` | `0` | `0` |
+| 3. `1oo2 Dual` + 1 SDC Flip (`0xbf -> 0xff`) | **`COLLISION`** (`1OO2_ABORT`) | `0.0990` | `-0.6077` | `1` | `0` | `0` |
+| 4. `3oo3 Triplex` + 24-Hit SAA Storm + `tracelogger` | **`DOCKED`** (`32.04 s`) | **`0.0998`** | **`-0.0448`** | **`24/24`** | **`25`** (`1.62–5.43 ms`) | **`0`** |
 
-- **Kernel Trace Proof (`docs/artifacts/storm.kev`, 7.0 MB, 437,295 events):** Confirmed `26` unique `triplex-lane` PIDs across the 6 s storm, SMP pinning (`triplex-mgr` 6,079 runs on CPU 0; `triplex-lane` across CPUs 1/2/3), `23` `SCHED_SET` (`SCHED_SPORADIC` prio 55) calls, `18` `CLOCK_ID` (`ClockId(pid, 1)`) calls, and `20` QNX `dumper` `#GP -> SIGSEGV` core events.
+- **Kernel Trace Proof (`docs/artifacts/storm.kev`, 5.6 MB, 298,648 events):** Confirmed `27` unique `triplex-lane` PIDs across the 6 s storm (`24` live respawns), SMP pinning (`triplex-mgr` 5,361 runs on CPU 0; `triplex-lane` across CPUs 1/2/3), `25` `SCHED_SET` (`SCHED_SPORADIC` prio 55) calls, `13` `CLOCK_ID` (`ClockId(pid, 1)`) calls, and `10` QNX `dumper` `#GP -> SIGSEGV` core events.
 - **Security Enforcement (`/dev/rcs/thruster` & Derived Spawn Types):** `on -T rcs_t` (`type_id=26`), `on -T arbiter_t` (`type_id=27`), `secpol_posix_spawnattr_settypeid()` child transitions (`arbiter_t__lane` / `lane_t`, `web_t__fault` / `fault_t`), and `/system/bin/seu-ray rogue` rejected with `errno=1 (Operation not permitted)`.
 
 ![QNX SDP 8.0 4-Core Kernel Trace Timeline (storm.kev)](docs/kernel_trace_storm.svg)

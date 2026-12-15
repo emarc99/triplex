@@ -158,7 +158,21 @@ static int spawn_lane(uint32_t id) {
     char *argv[] = { g_lane_bin, id_str, NULL };
 
     pid_t pid = 0;
-    int rc = posix_spawn(&pid, g_lane_bin, NULL, NULL, argv, environ);
+    int rc = -1;
+    posix_spawnattr_t attr;
+    if (posix_spawnattr_init(&attr) == 0) {
+        /* Transition child replica from arbiter_t -> lane_t per image/policy.txt
+         * ("derive_type arbiter_t lane lane_t"), or explicit "lane_t" in --secpol=open.
+         */
+        if (secpol_posix_spawnattr_settypeid(NULL, &attr, "lane", 0) == 0 ||
+            secpol_posix_spawnattr_settypeid(NULL, &attr, "lane_t", SECPOL_TYPE_NAME) == 0) {
+            rc = posix_spawn(&pid, g_lane_bin, NULL, &attr, argv, environ);
+        }
+        posix_spawnattr_destroy(&attr);
+    }
+    if (rc != 0) {
+        rc = posix_spawn(&pid, g_lane_bin, NULL, NULL, argv, environ);
+    }
     if (rc != 0) {
         return -1;
     }
@@ -202,17 +216,19 @@ static void *hog_thread_fn(void *arg) {
         }
 
         if (active_mode == HOG_LOW) {
-            /* Continuous busy spin at prio 10: arbiter (prio 62) preempts cleanly */
+            /* Continuous busy spin at prio 9: arbiter (prio 62) preempts cleanly */
             for (int k = 0; k < 20000; k++) {
                 sink += (uint64_t)k * 3ULL;
             }
         } else if (active_mode == HOG_HIGH) {
-            /* 1.5 ms CPU burst at prio 63 then 1.5 ms sleep to reveal priority contention */
+            /* 8.5 ms CPU burst at prio 63 then 3.5 ms sleep to prove priority inversion
+             * cleanly shifts 100 Hz cycle periods into the 16..32 ms histogram bucket.
+             */
             uint64_t t0 = monotonic_ns();
-            while (monotonic_ns() - t0 < 1500000ULL) {
+            while (monotonic_ns() - t0 < 8500000ULL) {
                 sink += 1ULL;
             }
-            struct timespec slp = { 0, 1500000L };
+            struct timespec slp = { 0, 3500000L };
             nanosleep(&slp, NULL);
         }
     }
@@ -419,7 +435,7 @@ static void apply_pending_controls(int fd_thruster, uint64_t cps) {
         triplex_hist_init(&g_telem.cycle_hist);
         char msg[128];
         snprintf(msg, sizeof(msg), "CPU 0 Hog set to %s (histogram reset)",
-                 p_hog == HOG_OFF ? "OFF" : (p_hog == HOG_LOW ? "LOW (prio 10)" : "HIGH (prio 63)"));
+                 p_hog == HOG_OFF ? "OFF" : (p_hog == HOG_LOW ? "LOW (prio 9)" : "HIGH (prio 63)"));
         triplex_log_event(&g_telem, monotonic_ms(), "INFO", msg);
     }
 
@@ -442,6 +458,17 @@ static void apply_pending_controls(int fd_thruster, uint64_t cps) {
 
         g_telem.abort_latched = false;
         g_telem.max_corrupt_fx_n = 0.0;
+        g_telem.total_ticks = 0ULL;
+        g_telem.unanimous_ticks = 0ULL;
+        g_telem.masked_ticks = 0ULL;
+        g_telem.corrupted_prevented = 0ULL;
+        g_telem.missed_cycles = 0ULL;
+        g_telem.total_seus = 0ULL;
+        g_telem.total_heals = 0ULL;
+        g_telem.last_heal_us = 0ULL;
+        g_telem.max_heal_us = 0ULL;
+        triplex_hist_init(&g_telem.cycle_hist);
+        triplex_hist_init(&g_telem.vote_hist);
         triplex_plant_init(&g_telem.plant);
 
         triplex_scrub_state_t clean;
@@ -453,16 +480,32 @@ static void apply_pending_controls(int fd_thruster, uint64_t cps) {
         clean.integ_y      = 0.0;
         clean.filter_iters = TRIPLEX_NOMINAL_ITERS;
         clean.tick_seq     = 0U;
+        g_last_good_scrub  = clean;
+
+        for (uint32_t i = 0; i < TRIPLEX_NUM_LANES; i++) {
+            g_telem.lanes[i].faults_total = 0U;
+            g_telem.lanes[i].last_heal_us = 0ULL;
+            g_telem.lanes[i].last_seu_addr = 0ULL;
+            g_telem.lanes[i].last_seu_old = 0U;
+            g_telem.lanes[i].last_seu_new = 0U;
+        }
 
         uint32_t needed = (g_telem.mode == TRIPLEX_MODE_SINGLE) ? 1U :
                           (g_telem.mode == TRIPLEX_MODE_DUAL_1OO2 ? 2U : 3U);
         for (uint32_t i = 0; i < needed; i++) {
-            g_lanes[i].pending_scrub = true;
-            g_lanes[i].scrub_buf = clean;
-            if (g_lanes[i].pid <= 0) {
+            /* If a lane is hung in SEFI or corrupted from a non-healing baseline mode,
+             * respawn a fresh process cleanly so the new run starts pristine.
+             */
+            if (g_lanes[i].pid <= 0 || g_telem.lanes[i].status != LANE_SYNCED) {
+                kill_lane_if_alive(i);
                 g_lanes[i].fault_start_cyc = ClockCycles();
-                g_lanes[i].respawning = true;
+                g_lanes[i].respawning = false;
+                g_lanes[i].pending_scrub = true;
+                g_lanes[i].scrub_buf = clean;
                 spawn_lane(i);
+            } else {
+                g_lanes[i].pending_scrub = true;
+                g_lanes[i].scrub_buf = clean;
             }
         }
         (void)cps;
@@ -497,6 +540,7 @@ int main(int argc, char *argv[]) {
      */
     procmgr_ability(0,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SPAWN,
+                    PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_SETTYPEID,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PATHSPACE,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PUBLIC_CHANNEL,
                     PROCMGR_ADN_ROOT | PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_CHANNEL_CONNECT,

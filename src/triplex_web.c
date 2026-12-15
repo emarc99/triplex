@@ -19,6 +19,9 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __QNX__
+#include <secpol/secpol.h>
+#endif
 
 extern char **environ;
 
@@ -117,7 +120,34 @@ static void reap_zombies(void) {
     }
 }
 
+static int spawn_seu_helper(char *const argv_s[], bool wait_sync) {
+    pid_t pid = 0;
+    int rc = -1;
+#ifdef __QNX__
+    posix_spawnattr_t attr;
+    if (posix_spawnattr_init(&attr) == 0) {
+        if (secpol_posix_spawnattr_settypeid(NULL, &attr, "fault", 0) == 0 ||
+            secpol_posix_spawnattr_settypeid(NULL, &attr, "fault_t", SECPOL_TYPE_NAME) == 0) {
+            rc = posix_spawn(&pid, g_seubin_path, NULL, &attr, argv_s, environ);
+        }
+        posix_spawnattr_destroy(&attr);
+    }
+#endif
+    if (rc != 0) {
+        rc = posix_spawn(&pid, g_seubin_path, NULL, NULL, argv_s, environ);
+    }
+    if (rc != 0) {
+        return -1;
+    }
+    if (wait_sync) {
+        int st = 0;
+        waitpid(pid, &st, 0);
+    }
+    return 0;
+}
+
 static int dispatch_command(const char *cmd_in) {
+    reap_zombies();
     char cmd[128];
     snprintf(cmd, sizeof(cmd), "%s", cmd_in);
     size_t len = strlen(cmd);
@@ -147,12 +177,7 @@ static int dispatch_command(const char *cmd_in) {
         if (parts >= 1 && access(g_seubin_path, X_OK) == 0) {
             if (strcmp(arg1, "rogue") == 0 || strcmp(arg1, "storm") == 0) {
                 char *argv_s[] = { g_seubin_path, arg1, NULL };
-                pid_t pid = 0;
-                if (posix_spawn(&pid, g_seubin_path, NULL, NULL, argv_s, environ) == 0) {
-                    if (strcmp(arg1, "rogue") == 0) {
-                        int st = 0;
-                        waitpid(pid, &st, 0);
-                    }
+                if (spawn_seu_helper(argv_s, strcmp(arg1, "rogue") == 0) == 0) {
                     return 0;
                 }
             } else if (parts == 2 &&
@@ -160,10 +185,7 @@ static int dispatch_command(const char *cmd_in) {
                         strcmp(arg1, "sefi") == 0 ||
                         strcmp(arg1, "crash") == 0)) {
                 char *argv_s[] = { g_seubin_path, arg1, arg2, NULL };
-                pid_t pid = 0;
-                if (posix_spawn(&pid, g_seubin_path, NULL, NULL, argv_s, environ) == 0) {
-                    int st = 0;
-                    waitpid(pid, &st, 0);
+                if (spawn_seu_helper(argv_s, true) == 0) {
                     return 0;
                 }
             }

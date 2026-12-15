@@ -51,7 +51,7 @@ $(QNX_DIR)/triplex-tui: src/triplex_tui.c include/triplex.h | $(QNX_DIR)
 	$(QCC) $(CFLAGS_QNX) src/triplex_tui.c -o $@
 
 $(QNX_DIR)/triplex-web: src/triplex_web.c include/triplex.h | $(QNX_DIR)
-	$(QCC) $(CFLAGS_QNX) src/triplex_web.c -o $@ -lsocket
+	$(QCC) $(CFLAGS_QNX) src/triplex_web.c -o $@ -lsocket -lsecpol
 
 clean:
 	rm -rf build

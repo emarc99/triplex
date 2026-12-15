@@ -12,7 +12,7 @@
 
 - **60 Seconds (Evidence & Interactive Dashboard Preview):** Inspect captured QNX 8.0 benchmarks in [docs/QNX_TARGET_RESULTS.md](docs/QNX_TARGET_RESULTS.md), the decoded 298,648-event 4-core kernel timeline ([docs/kernel_trace_storm.svg](docs/kernel_trace_storm.svg)), or open [dashboard/index.html](dashboard/index.html) directly in any browser (zero-build in-browser 64-byte state replica activates automatically when `triplex-web` is not running).
 - **3 Minutes (Linux / WSL2 Host Verification — No QNX SDP Required):** Run `make clean && make test` (`gcc -Werror`) to execute real multi-process `/proc/<pid>/mem` bit-flips, hardware `SIGSEGV`, `SEFI` timeouts, `1-Lane`/`1oo2` failures, and `3oo3` 24-hit soft-docking locally.
-- **15 Minutes (Full QNX SDP 8.0 Target & Codelab):** Run `./image/build_and_boot_vm.sh` + `./evidence/run_qnx_campaign.sh 127.0.0.1 2222` on a 4-vCPU QEMU image, or walk through the standalone 45-minute [Post-APS QNX 8.0 Codelab](codelab/post-aps-lockstep-qnx8.md).
+- **15 Minutes (Full QNX SDP 8.0 Target & Standalone Codelab):** Follow the build-along [Post-APS QNX 8.0 Codelab](codelab/post-aps-lockstep-qnx8.md) with standalone minimal sources in [codelab/lab/](codelab/lab/) (`make && scp` to QEMU or Raspberry Pi 5), or run `./image/build_and_boot_vm.sh` + `./evidence/run_qnx_campaign.sh 127.0.0.1 2222`.
 
 ---
 

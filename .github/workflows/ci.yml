@@ -22,3 +22,6 @@ jobs:
 
       - name: Build and run Triplex host verification tests
         run: make clean && make test
+
+      - name: Verify standalone codelab/lab C11 protocol ABI
+        run: make -C codelab/lab check-proto

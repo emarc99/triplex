@@ -2,6 +2,7 @@
 .archive/
 TRIPLEX_PLAN.md
 build/
+codelab/lab/build/
 vm/
 *.o
 *.a

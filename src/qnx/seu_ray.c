@@ -141,7 +141,7 @@ static int attempt_rogue_thruster_write(void) {
     close(fd);
 
     if (n == -1) {
-        printf("ROGUE BLOCKED at write(%s): errno=%d (%s) [arbiter_t check enforced]\n",
+        printf("ROGUE BLOCKED at write(%s): errno=%d (%s) [unauthorized client rejected by drv-rcs]\n",
                TRIPLEX_DEV_THRUSTER, saved_err, strerror(saved_err));
         return 0;
     }

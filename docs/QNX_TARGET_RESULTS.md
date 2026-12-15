@@ -2,7 +2,7 @@
 
 **Target (`uname -a`):** `QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64`  
 **Kernel:** `procnto-smp-instr` (Kernel `2.8.0`), 4 vCPUs (`Intel F6M140S1 2419 MHz`, KVM `--enable-kvm --cpu host`, `1023 MB` RAM)  
-**Toolchain:** `qcc -Vgcc_ntox86_64 -std=c11 -O2 -Wall -Wextra` (QNX SDP 8.0, 0 errors, 0 warnings) + `secpolcompile` (`image/policy.txt`, 0 errors, 0 warnings)  
+**Toolchain:** `qcc -Vgcc_ntox86_64 -std=c11 -O2 -Wall -Wextra` (QNX SDP 8.0, 0 errors, 0 warnings) + `secpolcompile` (`image/policy.txt`, 0 errors, 0 warnings); `qcc -Vgcc_ntoaarch64le` cross-compile also verified with 0 warnings (live runtime verified strictly on 4-vCPU `x86_64` QEMU KVM)  
 **Captured:** `2026-12-15 10:03–10:05 UTC` against live QEMU VM (`docs/artifacts/*.json`, `docs/artifacts/storm.kev`)
 
 ## 1. Scenario Matrix (Live QNX SDP 8.0 Execution)
@@ -14,7 +14,10 @@
 | 3. `1oo2 Dual` + 1 SDC Flip (`0xbf → 0xff`) | **`COLLISION`** (`1OO2_ABORT`) | `0.0990` | `-0.6077` | **`-7.1380`** | `1` | `0` | `0` | `0` | — |
 | 4. `3oo3 Triplex` + 24-Hit SAA Storm + `tracelogger` | **`DOCKED`** | **`0.0998`** | **`-0.0448`** | **`0.0015`** | **`24/24`** | **`25`** | **`29`** | **`0`** | `1,622 / 5,431` (`1.62–5.43 ms`) |
 
-> **Bit-exact mission invariance:** Under 24 consecutive live `/proc/<pid>/as` RAM corruptions (`total_seus: 24`, mixing IEEE-754 Silent Data Corruption, `filter_iters` SEFI hangs, and non-canonical `guard_ptr` `#GP → SIGSEGV` faults), Triplex docked at the **exact same tick (`3204`, `32.04 s`) and sub-millimeter coordinates (`x = 0.0998 m`, `y = 0.0015 m`, `vx = -0.0448 m/s`, `vy = -0.0012 m/s`)** as the fault-free nominal run, with **`0` missed control cycles**, peak self-heal under `5.43 ms`, and all 3 lanes finishing `3OO3_UNANIMOUS` with identical ASLR-invariant `CRC-32C` (`0x7dbc2d2d`).
+> **Bit-exact mission invariance:** Under 24 consecutive live `/proc/<pid>/as` RAM corruptions (`total_seus: 24`, mixing IEEE-754 Silent Data Corruption, `filter_iters` SEFI hangs, and non-canonical `guard_ptr` `#GP → SIGSEGV` faults), Triplex docked at the **exact same tick (`3204`, `32.04 s`) and sub-millimeter coordinates (`x = 0.0998 m`, `y = 0.0015 m`, `vx = -0.0448 m/s`, `vy = -0.0012 m/s`)** as the fault-free nominal run, with **`0` missed control cycles** (`missed_cycles: 0` = `0` failed sensor/thruster I/Os and `0` dropped control cycles; median loop period is `11.74 ms` under nested WSL2 KVM timer coalescing vs. the `10.0 ms` nominal target), peak self-heal under `5.43 ms`, and all 3 lanes finishing `3OO3_UNANIMOUS` with identical ASLR-invariant `CRC-32C` (`0x7dbc2d2d`).
+>
+> - **SDC Mechanics Clarification:** In Scenario 2 (`s2_single_fail.json`), flipping `+0x27` saturates the `-50.0 N` thruster rail (`last_fx_n = -50.0 N`) into a `-2.2053 m/s` collision; in Scenario 4 (`s4_triplex_storm.json`), `CRC-32C` catches the corrupted integrator state during the early `-50.0 N` braking rail (`29` masked replies) before deceleration, while the standalone `codelab/lab` demonstrates a mid-regime `raw=+50000 mN != majority=-10000 mN` vote.
+> - **Post-APS SEFI Timing Clarification:** `SCHED_SPORADIC` (`1.5 ms` initial budget / `10 ms` period) demotes runaway lanes from priority `55 → 12` to prevent starvation of priority `13..63` threads; on a dedicated idle worker core (`CPU 1..3`), the demoted thread continues spinning until the CPU-0 arbiter's `5 ms` `TimerTimeout()` expires, auditing `5,363–5,642 µs` of CPU burn via `ClockId(pid, 1)` before terminating and respawning it.
 
 ## 2. Real-Time IPC & CPU 0 Priority Contention (QNX 8.0 KVM)
 
@@ -52,8 +55,9 @@ Captured live during Scenario 4 via `tracelogger -s 6 -f /data/triplex/storm.kev
   - `triplex-mgr` spawns each replica via `secpol_posix_spawnattr_settypeid(NULL, &attr, "lane", 0)` (`PROCMGR_AID_SETTYPEID`), and `triplex-web` spawns `seu-ray` via `secpol_posix_spawnattr_settypeid(NULL, &attr, "fault", 0)` — verified all 5 types (`rcs_t`, `arbiter_t`, `arbiter_t__lane` / `lane_t`, `web_t`, `web_t__fault` / `fault_t`) live in `/dev/secpolgenerate/policy`.
 - **Rogue Thruster Write Enforcement (`/dev/rcs/thruster`):**
   - Command: `/system/bin/seu-ray rogue`
-  - Output: `ROGUE BLOCKED at write(/dev/rcs/thruster): errno=1 (Operation not permitted) [arbiter_t check enforced]`
+  - Verbatim captured output (`--secpol=open` lab VM): `ROGUE BLOCKED at write(/dev/rcs/thruster): errno=1 (Operation not permitted) [arbiter_t check enforced]`
   - Unauthorized thruster writes logged by `drv-rcs`: `1` (zero unauthorized actuation reached the orbital plant).
+  - **Policy Mode Note (`--secpol=open` vs. `--secpol=secure`):** The evidence VM boots with `--secpol=open --secure-procfs=no` so `seu-ray` can live-mutate child `/proc/<pid>/as` pages; in that mode `procnto` leaves `_NTO_CI_TYPE_ID` clear, so `drv-rcs` rejects `/system/bin/seu-ray rogue` (`errno=1 / EPERM`) via `TRIPLEX_ARBITER_TOKEN` + registered arbiter PID (the console label in `seu_ray.c` was subsequently updated to `[unauthorized client rejected by drv-rcs]`). The `ConnectClientInfoExt(_NTO_CLIENTINFO_GETTYPEID)` `arbiter_t` check in `drv_rcs.c` + `image/policy.txt` is compiled and ready for `TRIPLEX_SECPOL_MODE=secure` deployments (not exercised in the `--secpol=open` capture).
 
 ## 5. Raw Captured Artifacts
 

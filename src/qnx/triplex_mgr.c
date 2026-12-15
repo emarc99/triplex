@@ -860,7 +860,7 @@ int main(int argc, char *argv[]) {
                         double dev = replies[i].fx_n - vres.voted_fx_n;
                         if (dev < 0) dev = -dev;
                         if (dev > g_telem.max_corrupt_fx_n) {
-                            g_telem.max_corrupt_fx_n = replies[i].fx_n;
+                            g_telem.max_corrupt_fx_n = dev;
                         }
                         char msg[128];
                         snprintf(msg, sizeof(msg),

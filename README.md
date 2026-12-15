@@ -4,11 +4,13 @@
 
 > **Simulation & Scope Disclosure:** The 2D Clohessy-Wiltshire orbital rendezvous physics and RCS thruster plant (`drv-rcs` / `src/triplex_core.c`) are simulated. **The process isolation, multi-core lockstep IPC, priority preemption, `SCHED_SPORADIC` CPU containment, `/proc/<pid>/as` live RAM bit-flips, `SIGSEGV` crash detection, `2oo3` CRC-32C voting, and 56-byte live state-checkpoint scrubbing are 100% real multi-process OS behavior.** This is a research/hackathon prototype — not flight-certified avionics.
 
+![Triplex Live QNX SDP 8.0 Mission Control HUD](docs/mission_control_qnx8.png)
+
 ---
 
 ## Why This Matters (Why Watchdogs and `1oo2` Fail in Orbit)
 
-Commercial NewSpace vehicles are moving from \$200,000 rad-hard `RAD750` CPUs to multi-core COTS processors running real-time microkernels such as **QNX SDP 8.0** (used in NASA core Flight System / cFS). In Low Earth Orbit — especially through the **South Atlantic Anomaly (SAA)** — trapped protons cause **Single-Event Upsets (SEUs)** in DRAM:
+Commercial NewSpace vehicles are moving from $200,000 rad-hard `RAD750` CPUs to multi-core COTS processors running real-time microkernels such as **QNX SDP 8.0** (used in NASA core Flight System / cFS). In Low Earth Orbit — especially through the **South Atlantic Anomaly (SAA)** — trapped protons cause **Single-Event Upsets (SEUs)** in DRAM:
 
 1. **Silent Data Corruption (SDC, ~70% of SEUs):** A cosmic ray flips an exponent bit inside a flight integrator (`double integ_x`). The process **does not crash** and **does not miss its heartbeat** — it replies in microseconds with `+50.0 N` full thruster hard-over, defeating heartbeats, watchdogs, and restart supervisors (`slm` / `plms`).
 2. **Why Dual-Channel (`1oo2`) Fails at Docking:** When two channels disagree (`-10.0 N` vs `+50.0 N`), a dual voter knows a fault happened but **cannot identify which channel lied**. Cutting thrusters during a 20-meter ISS approach causes uncontrolled coasting into **collision**.
@@ -29,7 +31,7 @@ Commercial NewSpace vehicles are moving from \$200,000 rad-hard `RAD750` CPUs to
            ^                                   +----+--------+--------+----+
            | EPERM if rogue!                        |        |        |
   +--------+---------+        Back-to-back MsgReply |        |        | (parallel wakeup)
-  |     seu-ray      |        (+2ms TimerTimeout)   v        v        v
+  |     seu-ray      |        (+5ms TimerTimeout)   v        v        v
   | /proc/<pid>/as   |-----(live XOR bit-flip)---> [L0]     [L1]     [L2]
   | sdc/sefi/crash   |                            CPU 1    CPU 2    CPU 3
   +------------------+                       triplex-lane (SCHED_SPORADIC 55->12)
@@ -58,7 +60,7 @@ Because QNX executes PIE binaries under ASLR, `guard_ptr` points to a different 
 | Native Lockstep IPC & Pulses | [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c), [src/qnx/lane_worker.c](src/qnx/lane_worker.c) | `name_attach()`, `name_open()`, `MsgSend()`, `MsgReply()` simultaneous 3-core fan-out, `MsgReceive()`, `_PULSE_CODE_UNBLOCK`, `_PULSE_CODE_DISCONNECT`, `ConnectDetach()` |
 | Post-APS 8.0 CPU Containment | [src/qnx/lane_worker.c](src/qnx/lane_worker.c), [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c) | `SchedSet(0, 0, SCHED_SPORADIC, &sp)` (`1.5 ms` budget / `10 ms` period, `55 -> 12`), `ClockId(pid, 1)` + `clock_gettime()`, `TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, ...)` |
 | Multi-Core Pinning & Cycle Timing | [src/qnx/triplex_mgr.c](src/qnx/triplex_mgr.c), [src/qnx/lane_worker.c](src/qnx/lane_worker.c) | `ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)mask)`, `timer_create(CLOCK_MONOTONIC, ...)`, `ClockCycles()`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec` |
-| Least-Privilege Capabilities & Policy | [image/policy.txt](image/policy.txt), [src/qnx/*.c](src/qnx/triplex_mgr.c) | `procmgr_ability(..., PROCMGR_AID_XPROCESS_QUERY, PROCMGR_AID_EOL)`, `rcs_t`/`arbiter_t`/`lane_t`/`fault_t`/`web_t` policy |
+| Least-Privilege Capabilities & Policy | [image/policy.txt](image/policy.txt), [src/qnx/*.c](src/qnx/triplex_mgr.c) | `procmgr_ability(..., PROCMGR_AID_XPROCESS_QUERY, PROCMGR_AID_SETTYPEID, PROCMGR_AID_EOL)`, `secpol_posix_spawnattr_settypeid()`, `rcs_t`/`arbiter_t`/`lane_t`/`fault_t`/`web_t` policy |
 | Procfs Memory Fault Injection | [src/qnx/seu_ray.c](src/qnx/seu_ray.c) | `open("/proc/<pid>/as", O_RDWR)`, `lseek()`, byte-level XOR mutation |
 | Custom `mkqnximage` Boot & Codelab | [image/build_and_boot_vm.sh](image/build_and_boot_vm.sh), [codelab/post-aps-lockstep-qnx8.md](codelab/post-aps-lockstep-qnx8.md) | `image/snippets/system_files.custom`, `image/snippets/post_start.custom`, standalone 45-min QNX 8.0 Codelab |
 
@@ -122,7 +124,9 @@ Captured live on **`QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64`** (`pr
 | 4. `3oo3 Triplex` + 24-Hit SAA Storm + `tracelogger` | **`DOCKED`** (`32.04 s`) | **`0.0998`** | **`-0.0448`** | **`24/24`** | **`25`** (`5.45–16.98 ms`) | **`0`** |
 
 - **Kernel Trace Proof (`docs/artifacts/storm.kev`, 7.0 MB, 437,295 events):** Confirmed `26` unique `triplex-lane` PIDs across the 6 s storm, SMP pinning (`triplex-mgr` 6,079 runs on CPU 0; `triplex-lane` across CPUs 1/2/3), `23` `SCHED_SET` (`SCHED_SPORADIC` prio 55) calls, `18` `CLOCK_ID` (`ClockId(pid, 1)`) calls, and `20` QNX `dumper` `#GP -> SIGSEGV` core events.
-- **Security Enforcement (`/dev/rcs/thruster`):** `on -T rcs_t` (`type_id=26`) + `on -T arbiter_t` (`type_id=27`); `/system/bin/seu-ray rogue` rejected with `errno=1 (Operation not permitted)`.
+- **Security Enforcement (`/dev/rcs/thruster` & Derived Spawn Types):** `on -T rcs_t` (`type_id=26`), `on -T arbiter_t` (`type_id=27`), `secpol_posix_spawnattr_settypeid()` child transitions (`arbiter_t__lane` / `lane_t`, `web_t__fault` / `fault_t`), and `/system/bin/seu-ray rogue` rejected with `errno=1 (Operation not permitted)`.
+
+![QNX SDP 8.0 4-Core Kernel Trace Timeline (storm.kev)](docs/kernel_trace_storm.svg)
 
 ## Verified Host POSIX Multi-Process Test Results (WSL2 Ubuntu 24.04)
 

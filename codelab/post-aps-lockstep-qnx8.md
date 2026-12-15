@@ -148,7 +148,7 @@ Because QNX executes PIE binaries under ASLR, pointer fields inside a process st
 When 2 lanes match and 1 diverges, hangs, or dies:
 1. The arbiter immediately outputs the 2-of-3 majority command (`0` missed cycles, `0` corrupted outputs).
 2. **Avoid the QNX `REPLY`-blocked `SIGKILL` deadlock:** On QNX Neutrino, a replica that is `REPLY`-blocked inside `MsgSend()` on a server channel will NOT terminate on `kill(pid, SIGKILL)` until the server handles `_PULSE_CODE_UNBLOCK` or replies/errors the `rcvid`. Calling blocking `waitpid(pid, &st, 0)` right after `kill()` deadlocks the arbiter! Instead, call `MsgError(parked_rcvid, ECANCELED)` **before** `kill(pid, SIGKILL)`, handle `_PULSE_CODE_UNBLOCK` with `MsgError(pulse.value.sival_int, EINTR)` in `MsgReceive()`, and reap exited replicas non-blockingly via `waitpid(-1, &st, WNOHANG)`.
-3. Spawn a clean binary via `posix_spawn()`, reject any late message from stale PIDs (`irx.lane.pid != g_lanes[lid].pid`), and attach the latest 56-byte unanimous checkpoint (`g_last_good_scrub`) to the replacement's first `MsgReply()` (`has_scrub = 1`).
+3. Spawn a clean binary via `posix_spawn()` using `secpol_posix_spawnattr_settypeid(NULL, &attr, "lane", 0)` (transitioning the child from `arbiter_t` to `lane_t` / `arbiter_t__lane` per `derive_type arbiter_t lane lane_t;`), reject any late message from stale PIDs (`irx.lane.pid != g_lanes[lid].pid`), and attach the latest 56-byte unanimous checkpoint (`g_last_good_scrub`) to the replacement's first `MsgReply()` (`has_scrub = 1`).
 4. The replacement restores its local `guard_ptr` and rejoins `3oo3` lockstep on the next 10 ms cycle.
 
 ---
@@ -169,10 +169,14 @@ Copy `/data/triplex/storm.kev` back to your host (`scp -P 2222 root@127.0.0.1:/d
 - `SCHED_SET` (`SCHED_SPORADIC` prio `55 -> 12`) budget enforcement and `CLOCK_ID` (`ClockId(pid, 1)`) CPU audits during `sefi` injections.
 - `PROCCREATE_NAME` respawn cycles (`5.45–16.98 ms` heal latency, `0` missed 100 Hz cycles across all 24 storm hits — see `docs/QNX_TARGET_RESULTS.md`).
 
+![QNX SDP 8.0 4-Core Kernel Trace Timeline](../docs/kernel_trace_storm.svg)
+
 ---
 
 ## Where Triplex Takes This Pattern
 Duration: 0:02:00
+
+![Triplex Live QNX SDP 8.0 Mission Control HUD](../docs/mission_control_qnx8.png)
 
 The complete **Triplex** reference project extends this codelab pattern into a 2D Clohessy-Wiltshire orbital docking flight computer with:
 - A zero-trust `/dev/rcs/thruster` resource manager enforcing `secpol_resmgr_attach()` + `ConnectClientInfoExt(..., _NTO_CLIENTINFO_GETGROUPS | _NTO_CLIENTINFO_GETTYPEID)` so compromised lanes cannot bypass the voter.

@@ -42,7 +42,7 @@ Create a 4-vCPU QEMU image. Notice `--secure-procfs=no` for development fault-in
 
 ```bash
 mkdir -p ~/lockstep-lab && cd ~/lockstep-lab
-mkqnximage --type=qemu --arch=x86_64 --cpus=4 --secure-procfs=no --run
+mkqnximage --type=qemu --arch=x86_64 --cpu=4 --secure-procfs=no --run
 ```
 
 Inside the QNX target shell, verify 4 cores are online:
@@ -111,6 +111,9 @@ clock_gettime((clockid_t)cid, &cpu_ts);
 ```
 
 Because `Triplex` retains `PROCMGR_AID_XPROCESS_QUERY` in `procmgr_ability()` while dropping all unnecessary capabilities, the audit succeeds without running every process blindly with full root abilities.
+
+Positive
+: Official QNX SDP 8.0 docs recommend standard POSIX `clock_getcpuclockid()` for portable applications. This codelab invokes the underlying QNX microkernel syscall `ClockId(pid, 1)` directly so `tracelogger` records explicit `KER_CALL :CLOCK_ID/68` audit events inside `storm.kev`.
 
 ---
 

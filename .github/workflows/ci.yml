@@ -1,0 +1,22 @@
+name: Host Multi-Process CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  host-verify:
+    name: Build & /proc/<pid>/mem Fault Suite (gcc -Werror)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify toolchain
+        run: gcc --version && make --version
+
+      - name: Build and run Triplex host verification tests
+        run: make clean && make test
